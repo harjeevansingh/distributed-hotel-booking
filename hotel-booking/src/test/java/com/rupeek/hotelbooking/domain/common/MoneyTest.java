@@ -53,16 +53,22 @@ class MoneyTest {
 	// --- Normalization ------------------------------------------------------
 
 	@Test
-	void shouldNormalizeToTwoDecimals() {
-		assertEquals(new BigDecimal("10.00"), Money.of(new BigDecimal("10")).amount());
-		assertEquals(new BigDecimal("10.50"), Money.of(new BigDecimal("10.5")).amount());
-		assertEquals(new BigDecimal("10.15"), Money.of(new BigDecimal("10.149")).amount());
-		assertEquals(new BigDecimal("10.15"), Money.of(new BigDecimal("10.145")).amount());
+	void shouldNormalizeExactlyRepresentableAmounts() {
+		assertEquals(new BigDecimal("100.00"), Money.of(new BigDecimal("100")).amount());
+		assertEquals(new BigDecimal("100.50"), Money.of(new BigDecimal("100.5")).amount());
+		assertEquals(new BigDecimal("100.12"), Money.of(new BigDecimal("100.12")).amount());
 	}
 
 	@Test
 	void normalizedAmountsHaveScaleTwo() {
 		assertEquals(2, Money.of(new BigDecimal("7.1")).amount().scale());
+	}
+
+	@Test
+	void shouldRejectAmountsRequiringRounding() {
+		assertThrows(IllegalArgumentException.class, () -> Money.of(new BigDecimal("100.123")));
+		assertThrows(IllegalArgumentException.class, () -> Money.of(new BigDecimal("10.145")));
+		assertThrows(IllegalArgumentException.class, () -> Money.of(new BigDecimal("0.001")));
 	}
 
 	// --- Value equality & hash code ----------------------------------------
@@ -111,5 +117,27 @@ class MoneyTest {
 	@Test
 	void shouldRejectCompareAgainstNull() {
 		assertThrows(IllegalArgumentException.class, () -> Money.of(BigDecimal.ONE).compareTo(null));
+	}
+
+	// --- Multiplication -----------------------------------------------------
+
+	@Test
+	void shouldMultiplyByPositiveQuantity() {
+		Money result = Money.of(new BigDecimal("10.50")).multiply(3);
+		assertEquals(new BigDecimal("31.50"), result.amount());
+	}
+
+	@Test
+	void shouldMultiplyByZeroAndReturnZero() {
+		Money result = Money.of(new BigDecimal("10.50")).multiply(0);
+		assertEquals(Money.zero(), result);
+		assertTrue(result.isZero());
+		assertEquals(new BigDecimal("0.00"), result.amount());
+	}
+
+	@Test
+	void shouldRejectNegativeQuantity() {
+		Money money = Money.of(new BigDecimal("10.00"));
+		assertThrows(IllegalArgumentException.class, () -> money.multiply(-1));
 	}
 }
