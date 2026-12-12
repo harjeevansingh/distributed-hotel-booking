@@ -35,3 +35,6 @@ build/
 ### md files ###
 **/*.md
 !README.md
+
+### h2 data ###
+data
