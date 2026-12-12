@@ -13,9 +13,6 @@ import com.rupeek.hotelbooking.property.dto.UpdatePropertyRequest;
 import com.rupeek.hotelbooking.property.exception.OwnerNotFoundException;
 import com.rupeek.hotelbooking.property.exception.PropertyNotFoundException;
 
-/**
- * Creation and update of properties.
- */
 @Service
 public class PropertyService {
 

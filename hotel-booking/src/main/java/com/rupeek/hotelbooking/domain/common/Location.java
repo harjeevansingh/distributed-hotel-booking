@@ -1,11 +1,8 @@
 package com.rupeek.hotelbooking.domain.common;
 
 /**
- * Immutable value object describing a physical address.
- *
- * <p>As a record this type gets value-based {@code equals}, {@code hashCode}
- * and {@code toString} for free. Every component is required: a {@code Location}
- * cannot be constructed with a null or blank field.
+ * Immutable value object describing a physical address. Every component is
+ * required.
  */
 public record Location(
 		String addressLine,

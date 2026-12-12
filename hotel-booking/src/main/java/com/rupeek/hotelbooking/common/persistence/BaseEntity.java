@@ -9,11 +9,7 @@ import jakarta.persistence.MappedSuperclass;
 import lombok.Getter;
 
 /**
- * Base class for all persistent entities, providing the surrogate identity.
- *
- * <p>Uses field-based JPA access (the annotations sit on the fields). Subclasses
- * inherit the {@code id} mapping via {@link MappedSuperclass} and remain free to
- * define their own state.
+ * Base class for all persistent entities, providing UUID surrogate identity.
  */
 @Getter
 @MappedSuperclass

@@ -12,8 +12,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * Request payload for updating the editable fields of a property. The owning
- * owner and the status are not editable, so they are deliberately absent.
+ * The owning owner and the status are not editable, so they are deliberately
+ * absent from this request.
  */
 public record UpdatePropertyRequest(
 		@NotBlank @Size(max = 150) String name,
@@ -21,10 +21,7 @@ public record UpdatePropertyRequest(
 		@NotNull @Valid LocationRequest location,
 		Set<Amenity> amenities) {
 
-	/**
-	 * Compact canonical constructor: normalizes a null/absent amenities set to an
-	 * empty set and stores an unmodifiable defensive copy.
-	 */
+	/** Normalizes null/empty amenities to an immutable empty set and defensively copies the rest. */
 	public UpdatePropertyRequest {
 		amenities = (amenities == null || amenities.isEmpty())
 				? Collections.emptySet()

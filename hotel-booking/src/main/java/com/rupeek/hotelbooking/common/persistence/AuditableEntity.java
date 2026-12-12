@@ -12,11 +12,8 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
 
 /**
- * Base class for entities that carry creation and modification timestamps.
- *
- * <p>The timestamps are populated automatically by Spring Data JPA auditing via
- * {@link AuditingEntityListener}; there are deliberately no setters. Auditing
- * must be enabled for these fields to be filled (see {@code JpaAuditingConfig}).
+ * Base class for entities that carry creation and modification timestamps,
+ * populated automatically by Spring Data JPA auditing (see {@code JpaAuditingConfig}).
  */
 @Getter
 @MappedSuperclass

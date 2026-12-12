@@ -32,10 +32,6 @@ import lombok.Getter;
 @Getter
 public class Property extends AuditableEntity {
 
-	/**
-	 * Owning owner, referenced by a plain {@code UUID} rather than a JPA
-	 * association.
-	 */
 	@Column(name = "owner_id", nullable = false)
 	private UUID ownerId;
 

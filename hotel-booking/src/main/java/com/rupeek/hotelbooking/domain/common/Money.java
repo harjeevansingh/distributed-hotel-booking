@@ -7,18 +7,13 @@ import java.math.RoundingMode;
  * Immutable value object representing a monetary amount.
  *
  * <p>INR is the only supported currency for this assignment, so no currency
- * field is modelled. Two-decimal precision is enforced at construction time;
- * {@code double} and {@code float} are never used, so all maths goes through
- * {@link BigDecimal}.
+ * field is modelled; {@code double} and {@code float} are never used.
  *
  * <p>{@code Money} represents a valid monetary amount and never silently rounds:
- * the canonical constructor uses {@link RoundingMode#UNNECESSARY}, so an amount
- * that cannot be represented exactly at two decimal places is rejected rather
- * than rounded. Rounding is a business-calculation concern and must be applied
- * explicitly at the calculation boundary before constructing a {@code Money}.
- *
- * <p>As a record this type gets value-based {@code equals}, {@code hashCode}
- * and {@code toString} for free from its single {@code amount} component.
+ * an amount that cannot be represented exactly at two decimal places is rejected
+ * rather than rounded. Rounding is a business-calculation concern and must be
+ * applied explicitly at the calculation boundary before constructing a
+ * {@code Money}.
  */
 public record Money(BigDecimal amount) implements Comparable<Money> {
 
@@ -26,12 +21,10 @@ public record Money(BigDecimal amount) implements Comparable<Money> {
 	private static final RoundingMode ROUNDING_MODE = RoundingMode.UNNECESSARY;
 
 	/**
-	 * Compact canonical constructor: rejects null and negative amounts, then
-	 * normalizes the value to exactly two decimal places without rounding.
+	 * Rejects amounts that cannot be represented exactly at scale 2 rather than
+	 * rounding them.
 	 *
-	 * @throws IllegalArgumentException if {@code amount} is null, negative, or
-	 *         cannot be represented exactly at scale 2 (i.e. it would require
-	 *         rounding)
+	 * @throws IllegalArgumentException if {@code amount} is null, negative or requires rounding
 	 */
 	public Money {
 		if (amount == null) {
@@ -48,25 +41,18 @@ public record Money(BigDecimal amount) implements Comparable<Money> {
 		}
 	}
 
-	/** Factory method for a {@link BigDecimal} amount. */
 	public static Money of(BigDecimal amount) {
 		return new Money(amount);
 	}
 
-	/** Factory method for a whole number of rupees. */
 	public static Money ofRupees(long rupees) {
 		return new Money(BigDecimal.valueOf(rupees));
 	}
 
-	/** The additive identity, {@code ₹0.00}. */
 	public static Money zero() {
 		return new Money(BigDecimal.ZERO);
 	}
 
-	/**
-	 * Returns the sum of this amount and {@code other} as a new {@code Money}.
-	 * The result is re-validated and re-normalized by the canonical constructor.
-	 */
 	public Money add(Money other) {
 		if (other == null) {
 			throw new IllegalArgumentException("Cannot add a null Money");
@@ -75,11 +61,9 @@ public record Money(BigDecimal amount) implements Comparable<Money> {
 	}
 
 	/**
-	 * Returns this amount multiplied by a non-negative integer quantity as a new
-	 * {@code Money}. Multiplication by an integer preserves scale exactly, so the
-	 * result never requires rounding.
+	 * Multiplication by an integer preserves the scale exactly, so the result never
+	 * requires rounding.
 	 *
-	 * @param quantity the multiplier; must not be negative
 	 * @throws IllegalArgumentException if {@code quantity} is negative
 	 */
 	public Money multiply(int quantity) {
