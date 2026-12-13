@@ -61,6 +61,36 @@ class PropertyTest {
 				() -> new Property(OWNER_ID, "Sunrise Hotel", "d", null, Set.of()));
 	}
 
+	@Test
+	void shouldAcceptNameAtMaxLength() {
+		String name = "x".repeat(150);
+		assertEquals(name, new Property(OWNER_ID, name, "d", location(), Set.of()).getName());
+	}
+
+	@Test
+	void shouldRejectNameOverMaxLength() {
+		assertThrows(IllegalArgumentException.class,
+				() -> new Property(OWNER_ID, "x".repeat(151), "d", location(), Set.of()));
+	}
+
+	@Test
+	void shouldAllowNullDescription() {
+		assertEquals(null, new Property(OWNER_ID, "Sunrise Hotel", null, location(), Set.of()).getDescription());
+	}
+
+	@Test
+	void shouldAcceptDescriptionAtMaxLength() {
+		String description = "x".repeat(2000);
+		assertEquals(description,
+				new Property(OWNER_ID, "Sunrise Hotel", description, location(), Set.of()).getDescription());
+	}
+
+	@Test
+	void shouldRejectDescriptionOverMaxLength() {
+		assertThrows(IllegalArgumentException.class,
+				() -> new Property(OWNER_ID, "Sunrise Hotel", "x".repeat(2001), location(), Set.of()));
+	}
+
 	// --- Status -------------------------------------------------------------
 
 	@Test
@@ -140,6 +170,33 @@ class PropertyTest {
 	void shouldRejectNullLocationOnUpdate() {
 		Property property = validProperty();
 		assertThrows(IllegalArgumentException.class, () -> property.update("Name", "d", null, Set.of()));
+	}
+
+	@Test
+	void shouldRejectNameOverMaxLengthOnUpdate() {
+		Property property = validProperty();
+		assertThrows(IllegalArgumentException.class,
+				() -> property.update("x".repeat(151), "d", location(), Set.of()));
+	}
+
+	@Test
+	void shouldRejectDescriptionOverMaxLengthOnUpdate() {
+		Property property = validProperty();
+		assertThrows(IllegalArgumentException.class,
+				() -> property.update("Updated", "x".repeat(2001), location(), Set.of()));
+	}
+
+	@Test
+	void failedUpdateLeavesObjectUnchanged() {
+		Property property = validProperty();
+
+		assertThrows(IllegalArgumentException.class,
+				() -> property.update("Updated", "d", null, Set.of(Amenity.GYM)));
+
+		assertEquals("Sunrise Hotel", property.getName());
+		assertEquals("A nice place", property.getDescription());
+		assertEquals(location(), property.getLocation());
+		assertEquals(Set.of(Amenity.WIFI, Amenity.PARKING), property.getAmenities());
 	}
 
 	@Test

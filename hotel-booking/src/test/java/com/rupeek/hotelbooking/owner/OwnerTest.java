@@ -2,7 +2,6 @@ package com.rupeek.hotelbooking.owner;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,6 +64,18 @@ class OwnerTest {
 		assertThrows(IllegalArgumentException.class, () -> new Owner("   ", "jane@example.com", VALID_PHONE));
 	}
 
+	@Test
+	void shouldAcceptNameAtMaxLength() {
+		String name = "x".repeat(100);
+		assertEquals(name, new Owner(name, "jane@example.com", VALID_PHONE).getName());
+	}
+
+	@Test
+	void shouldRejectNameOverMaxLength() {
+		assertThrows(IllegalArgumentException.class,
+				() -> new Owner("x".repeat(101), "jane@example.com", VALID_PHONE));
+	}
+
 	// --- Email --------------------------------------------------------------
 
 	@Test
@@ -79,9 +90,37 @@ class OwnerTest {
 	}
 
 	@Test
-	void shouldRejectInvalidEmailViaBeanValidation() {
-		Owner owner = new Owner("Jane", "not-an-email", VALID_PHONE);
-		assertFalse(validator.validate(owner).isEmpty());
+	void shouldRejectSyntacticallyInvalidEmails() {
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "not-an-email", VALID_PHONE));
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "jane@", VALID_PHONE));
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "@example.com", VALID_PHONE));
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "jane@example", VALID_PHONE));
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "jane@@example.com", VALID_PHONE));
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", "jane example@x.com", VALID_PHONE));
+	}
+
+	@Test
+	void shouldAcceptValidEmails() {
+		assertEquals("jane.doe@example.com", new Owner("Jane", "jane.doe@example.com", VALID_PHONE).getEmail());
+		assertEquals("jane+tag@example.co.uk", new Owner("Jane", "jane+tag@example.co.uk", VALID_PHONE).getEmail());
+		assertEquals("a_b%c@sub.example.org", new Owner("Jane", "a_b%c@sub.example.org", VALID_PHONE).getEmail());
+	}
+
+	@Test
+	void shouldLowercaseUppercaseEmail() {
+		assertEquals("jane@example.com", new Owner("Jane", "JANE@EXAMPLE.COM", VALID_PHONE).getEmail());
+	}
+
+	@Test
+	void shouldAcceptEmailAtMaxLength() {
+		String email = "a".repeat(242) + "@example.com"; // 254 characters
+		assertEquals(email, new Owner("Jane", email, VALID_PHONE).getEmail());
+	}
+
+	@Test
+	void shouldRejectEmailOverMaxLength() {
+		String email = "a".repeat(243) + "@example.com"; // 255 characters
+		assertThrows(IllegalArgumentException.class, () -> new Owner("Jane", email, VALID_PHONE));
 	}
 
 	// --- Phone (strict E.164) -----------------------------------------------

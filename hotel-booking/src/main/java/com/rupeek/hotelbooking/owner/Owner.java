@@ -11,58 +11,76 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 
-/**
- * A property owner. Owns identity ({@code id}, timestamps) via
- * {@link AuditableEntity}.
- *
- * <p>The constructor normalizes and fails fast on null/blank input; the Bean
- * Validation annotations ({@code @NotBlank}, {@code @Email}) provide the
- * framework-level checks at the API boundary.
- */
 @Getter
 @Entity
 @Table(name = "owners",
 		uniqueConstraints = @UniqueConstraint(name = "uk_owners_email", columnNames = "email"))
 public class Owner extends AuditableEntity {
 
+	private static final int MAX_NAME_LENGTH = 100;
+	private static final int MAX_EMAIL_LENGTH = 254;
+
 	/**
 	 * Strict E.164 phone rule: a mandatory {@code +} followed by 1&ndash;15
 	 * digits. Spaces, hyphens, parentheses, dots and any other separators are not
 	 * permitted. Formatted input is rejected rather than silently rewritten.
 	 */
-	private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+[1-9][0-9]{0,14}$");
+	private static final String PHONE_REGEX = "^\\+[1-9][0-9]{0,14}$";
+	private static final Pattern PHONE_PATTERN = Pattern.compile(PHONE_REGEX);
+
+	/** Pragmatic email shape: local part, '@', then a dotted domain with a 2+ letter TLD. */
+	private static final String EMAIL_REGEX = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
+	private static final Pattern EMAIL_PATTERN = Pattern.compile(EMAIL_REGEX);
 
 	@NotBlank
-	@Column(nullable = false, length = 100)
+	@Size(max = MAX_NAME_LENGTH)
+	@Column(nullable = false, length = MAX_NAME_LENGTH)
 	private String name;
 
 	@NotBlank
 	@Email
-	@Column(nullable = false, length = 254)
+	@Size(max = MAX_EMAIL_LENGTH)
+	@Column(nullable = false, length = MAX_EMAIL_LENGTH)
 	private String email;
 
 	@NotBlank
+	@jakarta.validation.constraints.Pattern(regexp = PHONE_REGEX)
 	@Column(nullable = false, length = 32)
 	private String phone;
 
-	/** Required by JPA; not for application use. */
 	protected Owner() {
 	}
 
 	public Owner(String name, String email, String phone) {
-		this.name = normalizeName(name);
-		this.email = normalizeEmail(email);
-		this.phone = validatePhone(phone);
+		String normalizedName = normalizeName(name);
+		String normalizedEmail = normalizeEmail(email);
+		String normalizedPhone = validatePhone(phone);
+
+		this.name = normalizedName;
+		this.email = normalizedEmail;
+		this.phone = normalizedPhone;
 	}
 
 	private static String normalizeName(String name) {
-		return requireNonBlank(name, "name").strip();
+		String normalized = requireNonBlank(name, "name").strip();
+		if (normalized.length() > MAX_NAME_LENGTH) {
+			throw new IllegalArgumentException("name must not exceed " + MAX_NAME_LENGTH + " characters");
+		}
+		return normalized;
 	}
 
 	private static String normalizeEmail(String email) {
-		return requireNonBlank(email, "email").strip().toLowerCase(Locale.ROOT);
+		String normalized = requireNonBlank(email, "email").strip().toLowerCase(Locale.ROOT);
+		if (normalized.length() > MAX_EMAIL_LENGTH) {
+			throw new IllegalArgumentException("email must not exceed " + MAX_EMAIL_LENGTH + " characters");
+		}
+		if (!EMAIL_PATTERN.matcher(normalized).matches()) {
+			throw new IllegalArgumentException("email must be a syntactically valid address: " + email);
+		}
+		return normalized;
 	}
 
 	private static String validatePhone(String phone) {

@@ -19,6 +19,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 
 /**
@@ -32,13 +34,19 @@ import lombok.Getter;
 @Getter
 public class Property extends AuditableEntity {
 
+	private static final int MAX_NAME_LENGTH = 150;
+	private static final int MAX_DESCRIPTION_LENGTH = 2000;
+
 	@Column(name = "owner_id", nullable = false)
 	private UUID ownerId;
 
-	@Column(nullable = false, length = 150)
+	@NotBlank
+	@Size(max = MAX_NAME_LENGTH)
+	@Column(nullable = false, length = MAX_NAME_LENGTH)
 	private String name;
 
-	@Column(length = 2000)
+	@Size(max = MAX_DESCRIPTION_LENGTH)
+	@Column(length = MAX_DESCRIPTION_LENGTH)
 	private String description;
 
 	/**
@@ -59,11 +67,9 @@ public class Property extends AuditableEntity {
 	@Column(nullable = false, length = 20)
 	private PropertyStatus status;
 
-	/** Required by JPA; not for application use. */
 	protected Property() {
 	}
 
-	/** Creates a property with the default {@link PropertyStatus#ACTIVE} status. */
 	public Property(UUID ownerId, String name, String description, Location location, Set<Amenity> amenities) {
 		this(ownerId, name, description, location, amenities, PropertyStatus.ACTIVE);
 	}
@@ -76,11 +82,16 @@ public class Property extends AuditableEntity {
 		if (status == null) {
 			throw new IllegalArgumentException("status must not be null");
 		}
+		String validatedName = requireValidName(name);
+		String validatedDescription = requireValidDescription(description);
+		Location validatedLocation = requireValidLocation(location);
+		Set<Amenity> validatedAmenities = immutableAmenities(amenities);
+
 		this.ownerId = ownerId;
-		this.name = requireValidName(name);
-		this.description = description;
-		this.location = requireValidLocation(location);
-		this.amenities = immutableAmenities(amenities);
+		this.name = validatedName;
+		this.description = validatedDescription;
+		this.location = validatedLocation;
+		this.amenities = validatedAmenities;
 		this.status = status;
 	}
 
@@ -92,21 +103,22 @@ public class Property extends AuditableEntity {
 	 */
 	public void update(String name, String description, Location location, Set<Amenity> amenities) {
 		String validatedName = requireValidName(name);
+		String validatedDescription = requireValidDescription(description);
 		Location validatedLocation = requireValidLocation(location);
 		Set<Amenity> validatedAmenities = immutableAmenities(amenities);
 
 		this.name = validatedName;
-		this.description = description;
+		this.description = validatedDescription;
 		this.location = validatedLocation;
 		this.amenities = validatedAmenities;
 	}
 
-	/** Marks this property active. Idempotent: activating an active property is a no-op. */
+	/** Idempotent: activating an already-active property is a no-op. */
 	public void activate() {
 		this.status = PropertyStatus.ACTIVE;
 	}
 
-	/** Marks this property inactive. Idempotent: deactivating an inactive property is a no-op. */
+	/** Idempotent: deactivating an already-inactive property is a no-op. */
 	public void deactivate() {
 		this.status = PropertyStatus.INACTIVE;
 	}
@@ -115,7 +127,19 @@ public class Property extends AuditableEntity {
 		if (name == null || name.isBlank()) {
 			throw new IllegalArgumentException("name must not be null or blank");
 		}
-		return name.strip();
+		String stripped = name.strip();
+		if (stripped.length() > MAX_NAME_LENGTH) {
+			throw new IllegalArgumentException("name must not exceed " + MAX_NAME_LENGTH + " characters");
+		}
+		return stripped;
+	}
+
+	private static String requireValidDescription(String description) {
+		if (description != null && description.length() > MAX_DESCRIPTION_LENGTH) {
+			throw new IllegalArgumentException(
+					"description must not exceed " + MAX_DESCRIPTION_LENGTH + " characters");
+		}
+		return description;
 	}
 
 	private static Location requireValidLocation(Location location) {
