@@ -24,12 +24,6 @@ public class PropertyService {
 		this.ownerRepository = ownerRepository;
 	}
 
-	/**
-	 * Creates and persists a new {@link Property} for an existing owner.
-	 *
-	 * <p>The owner must exist; otherwise {@link OwnerNotFoundException} is thrown.
-	 * The property is created with its default {@link PropertyStatus#ACTIVE} status.
-	 */
 	@Transactional
 	public Property createProperty(CreatePropertyRequest request) {
 		if (!ownerRepository.existsById(request.ownerId())) {
@@ -44,11 +38,7 @@ public class PropertyService {
 		return propertyRepository.save(property);
 	}
 
-	/**
-	 * Updates the editable fields of an existing property. The owner and status
-	 * cannot be changed through this operation. If no property exists for
-	 * {@code propertyId}, {@link PropertyNotFoundException} is thrown.
-	 */
+	/** The owner and status are not editable through this operation. */
 	@Transactional
 	public Property updateProperty(UUID propertyId, UpdatePropertyRequest request) {
 		Property property = findProperty(propertyId);
@@ -56,11 +46,6 @@ public class PropertyService {
 		return propertyRepository.save(property);
 	}
 
-	/**
-	 * Activates an existing property. Activating an already-active property is a
-	 * successful no-op. If no property exists, {@link PropertyNotFoundException}
-	 * is thrown.
-	 */
 	@Transactional
 	public Property activateProperty(UUID propertyId) {
 		Property property = findProperty(propertyId);
@@ -68,11 +53,6 @@ public class PropertyService {
 		return propertyRepository.save(property);
 	}
 
-	/**
-	 * Deactivates an existing property. Deactivating an already-inactive property
-	 * is a successful no-op. If no property exists, {@link PropertyNotFoundException}
-	 * is thrown.
-	 */
 	@Transactional
 	public Property deactivateProperty(UUID propertyId) {
 		Property property = findProperty(propertyId);

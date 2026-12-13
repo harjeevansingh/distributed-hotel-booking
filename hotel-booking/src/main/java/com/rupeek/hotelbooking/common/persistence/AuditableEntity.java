@@ -11,10 +11,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
 
-/**
- * Base class for entities that carry creation and modification timestamps,
- * populated automatically by Spring Data JPA auditing (see {@code JpaAuditingConfig}).
- */
+/** Creation and modification timestamps, populated by Spring Data JPA auditing. */
 @Getter
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)
@@ -28,7 +25,6 @@ public abstract class AuditableEntity extends BaseEntity {
 	@Column(nullable = false)
 	private Instant updatedAt;
 
-	/** Required by JPA; not for application use. */
 	protected AuditableEntity() {
 	}
 

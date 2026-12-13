@@ -24,10 +24,8 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 
 /**
- * A bookable property owned by an {@link com.rupeek.hotelbooking.owner.Owner}.
- *
- * <p>The owning owner is referenced by a plain {@code ownerId} UUID rather than a
- * JPA association, keeping the aggregate boundary explicit.
+ * The owning owner is referenced by a plain {@code ownerId} UUID rather than a JPA
+ * association, keeping the aggregate boundary explicit.
  */
 @Entity
 @Table(name = "properties")
@@ -50,9 +48,9 @@ public class Property extends AuditableEntity {
 	private String description;
 
 	/**
-	 * {@link Location} is an immutable record with a validating canonical
-	 * constructor and no no-arg constructor, so it is mapped as an embedded value
-	 * object; Hibernate hydrates it through the record's canonical constructor.
+	 * Location is an immutable record with no no-arg constructor, so it is mapped as
+	 * an embedded value object; Hibernate hydrates it via the record's canonical
+	 * constructor.
 	 */
 	@Embedded
 	private Location location;
@@ -96,10 +94,8 @@ public class Property extends AuditableEntity {
 	}
 
 	/**
-	 * Updates the editable fields of this property, validating and normalizing
-	 * them exactly as the constructor does. {@code ownerId} and {@code status}
-	 * are not editable through this method, so they — and the entity identity —
-	 * are preserved.
+	 * {@code ownerId} and {@code status} are not editable here; they and the entity
+	 * identity are preserved.
 	 */
 	public void update(String name, String description, Location location, Set<Amenity> amenities) {
 		String validatedName = requireValidName(name);

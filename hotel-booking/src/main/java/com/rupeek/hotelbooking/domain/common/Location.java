@@ -1,9 +1,5 @@
 package com.rupeek.hotelbooking.domain.common;
 
-/**
- * Immutable value object describing a physical address. Every component is
- * required.
- */
 public record Location(
 		String addressLine,
 		String city,
@@ -11,11 +7,7 @@ public record Location(
 		String country,
 		String postalCode) {
 
-	/**
-	 * Compact canonical constructor: rejects null/blank fields and strips
-	 * surrounding whitespace so that two addresses differing only by padding
-	 * are considered equal.
-	 */
+	/** Strips whitespace so addresses differing only by padding compare equal. */
 	public Location {
 		addressLine = requireNonBlank(addressLine, "addressLine");
 		city = requireNonBlank(city, "city");

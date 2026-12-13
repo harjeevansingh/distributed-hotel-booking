@@ -19,7 +19,7 @@ public record CreatePropertyRequest(
 		@NotNull @Valid LocationRequest location,
 		Set<Amenity> amenities) {
 
-	/** Normalizes null/empty amenities to an immutable empty set and defensively copies the rest. */
+	/** Null/empty becomes an immutable empty set; otherwise a defensive copy. */
 	public CreatePropertyRequest {
 		amenities = (amenities == null || amenities.isEmpty())
 				? Collections.emptySet()

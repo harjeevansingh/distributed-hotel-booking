@@ -5,9 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.rupeek.hotelbooking.owner.exception.OwnerAlreadyExistsException;
 
-/**
- * Registration of property owners.
- */
 @Service
 public class OwnerService {
 
@@ -18,11 +15,8 @@ public class OwnerService {
 	}
 
 	/**
-	 * Creates and persists a new {@link Owner}.
-	 *
-	 * <p>The {@link Owner} is constructed first so its normalization and
-	 * validation run before any persistence interaction. The email is unique; a
-	 * duplicate is rejected with {@link OwnerAlreadyExistsException}.
+	 * Builds the {@link Owner} first so its normalization and validation run before
+	 * any repository interaction.
 	 */
 	@Transactional
 	public Owner createOwner(String name, String email, String phone) {

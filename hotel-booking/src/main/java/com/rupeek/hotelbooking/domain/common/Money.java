@@ -4,15 +4,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * Immutable value object representing a monetary amount.
+ * INR-only monetary value ({@code double}/{@code float} are never used).
  *
- * <p>INR is the only supported currency for this assignment, so no currency
- * field is modelled; {@code double} and {@code float} are never used.
- *
- * <p>{@code Money} represents a valid monetary amount and never silently rounds:
- * an amount that cannot be represented exactly at two decimal places is rejected
- * rather than rounded. Rounding is a business-calculation concern and must be
- * applied explicitly at the calculation boundary before constructing a
+ * <p>Never silently rounds: an amount that cannot be represented exactly at two
+ * decimal places is rejected. Callers round explicitly before constructing a
  * {@code Money}.
  */
 public record Money(BigDecimal amount) implements Comparable<Money> {
@@ -20,12 +15,7 @@ public record Money(BigDecimal amount) implements Comparable<Money> {
 	private static final int SCALE = 2;
 	private static final RoundingMode ROUNDING_MODE = RoundingMode.UNNECESSARY;
 
-	/**
-	 * Rejects amounts that cannot be represented exactly at scale 2 rather than
-	 * rounding them.
-	 *
-	 * @throws IllegalArgumentException if {@code amount} is null, negative or requires rounding
-	 */
+	/** Rejects amounts that cannot be represented exactly at scale 2. */
 	public Money {
 		if (amount == null) {
 			throw new IllegalArgumentException("Money amount must not be null");
@@ -60,12 +50,7 @@ public record Money(BigDecimal amount) implements Comparable<Money> {
 		return new Money(this.amount.add(other.amount));
 	}
 
-	/**
-	 * Multiplication by an integer preserves the scale exactly, so the result never
-	 * requires rounding.
-	 *
-	 * @throws IllegalArgumentException if {@code quantity} is negative
-	 */
+	/** Integer multiplication preserves scale, so the result never needs rounding. */
 	public Money multiply(int quantity) {
 		if (quantity < 0) {
 			throw new IllegalArgumentException("Quantity must not be negative: " + quantity);

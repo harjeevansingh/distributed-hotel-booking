@@ -104,7 +104,7 @@ class RoomTypeTest {
 	@Test
 	void shouldAllowNullDescription() {
 		RoomType roomType = new RoomType(PROPERTY_ID, "Deluxe Room", null, 10, 2, price("2500.00"), Set.of());
-		assertEquals(null, roomType.getDescription());
+        assertNull(roomType.getDescription());
 	}
 
 	@Test
