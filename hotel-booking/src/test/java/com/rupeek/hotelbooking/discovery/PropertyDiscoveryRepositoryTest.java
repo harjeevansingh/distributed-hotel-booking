@@ -1,0 +1,250 @@
+package com.rupeek.hotelbooking.discovery;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Import;
+
+import com.rupeek.hotelbooking.common.persistence.JpaAuditingConfig;
+import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryPage;
+import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryView;
+import com.rupeek.hotelbooking.discovery.dto.RoomTypeView;
+import com.rupeek.hotelbooking.domain.common.Amenity;
+import com.rupeek.hotelbooking.domain.common.Location;
+import com.rupeek.hotelbooking.domain.common.Money;
+import com.rupeek.hotelbooking.property.Property;
+import com.rupeek.hotelbooking.property.PropertyRepository;
+import com.rupeek.hotelbooking.property.PropertyStatus;
+import com.rupeek.hotelbooking.roomtype.RoomType;
+import com.rupeek.hotelbooking.roomtype.RoomTypeRepository;
+import com.rupeek.hotelbooking.roomtype.RoomTypeStatus;
+
+@DataJpaTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
+@Import({ JpaAuditingConfig.class, PropertyDiscoveryService.class })
+class PropertyDiscoveryRepositoryTest {
+
+	private static final UUID OWNER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+	@Autowired
+	private PropertyRepository propertyRepository;
+
+	@Autowired
+	private RoomTypeRepository roomTypeRepository;
+
+	@Autowired
+	private PropertyDiscoveryService discoveryService;
+
+	@Autowired
+	private EntityManagerFactory entityManagerFactory;
+
+	@Autowired
+	private EntityManager entityManager;
+
+	@Test
+	void shouldReturnOnlyActivePropertiesWithActiveRoomTypes() {
+		UUID active = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(active, "Standard", RoomTypeStatus.ACTIVE);
+
+		UUID inactive = persistProperty("Bravo", "Bengaluru", PropertyStatus.INACTIVE);
+		persistRoomType(inactive, "Standard", RoomTypeStatus.ACTIVE);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(1, result.totalElements());
+	}
+
+	@Test
+	void shouldExcludeActivePropertiesWithoutActiveRoomTypes() {
+		UUID onlyInactiveRoomType = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(onlyInactiveRoomType, "Standard", RoomTypeStatus.INACTIVE);
+
+		persistProperty("Bravo", "Bengaluru", PropertyStatus.ACTIVE);
+
+		UUID eligible = persistProperty("Charlie", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(eligible, "Standard", RoomTypeStatus.ACTIVE);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20);
+
+		assertEquals(List.of("Charlie"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
+	@Test
+	void shouldReturnOnlyActiveRoomTypesInNestedResponse() {
+		UUID propertyId = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(propertyId, "Standard", RoomTypeStatus.ACTIVE);
+		persistRoomType(propertyId, "Retired", RoomTypeStatus.INACTIVE);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20);
+
+		assertEquals(List.of("Standard"),
+				result.content().get(0).roomTypes().stream().map(RoomTypeView::name).toList());
+	}
+
+	@Test
+	void shouldFilterByCityCaseInsensitively() {
+		UUID bengaluru = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(bengaluru, "Standard", RoomTypeStatus.ACTIVE);
+
+		UUID mumbai = persistProperty("Bravo", "Mumbai", PropertyStatus.ACTIVE);
+		persistRoomType(mumbai, "Standard", RoomTypeStatus.ACTIVE);
+
+		assertEquals(List.of("Alpha"), namesForCity("bengaluru"));
+		assertEquals(List.of("Alpha"), namesForCity("BENGALURU"));
+		assertEquals(List.of("Bravo"), namesForCity("Mumbai"));
+	}
+
+	@Test
+	void shouldPaginateAndSortByNameAscending() {
+		persistActivePropertyWithRoomType("Charlie");
+		persistActivePropertyWithRoomType("Alpha");
+		persistActivePropertyWithRoomType("Bravo");
+
+		PropertyDiscoveryPage firstPage = discoveryService.discover(null, 0, 2);
+		PropertyDiscoveryPage secondPage = discoveryService.discover(null, 1, 2);
+
+		assertEquals(List.of("Alpha", "Bravo"), firstPage.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(List.of("Charlie"), secondPage.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(3, secondPage.totalElements());
+		assertEquals(2, secondPage.totalPages());
+	}
+
+	@Test
+	void shouldReportTotalAfterCityFiltering() {
+		persistActivePropertyWithRoomType("Alpha", "Bengaluru");
+		persistActivePropertyWithRoomType("Bravo", "Bengaluru");
+		persistActivePropertyWithRoomType("Charlie", "Bengaluru");
+		persistActivePropertyWithRoomType("Delta", "Mumbai");
+
+		PropertyDiscoveryPage result = discoveryService.discover("Bengaluru", 0, 1);
+
+		assertEquals(3, result.totalElements());
+		assertEquals(3, result.totalPages());
+		assertEquals(1, result.content().size());
+	}
+
+	@Test
+	void shouldReturnEmptyPageWhenNoPropertyMatches() {
+		persistActivePropertyWithRoomType("Alpha");
+
+		PropertyDiscoveryPage result = discoveryService.discover("Nowhere", 0, 20);
+
+		assertTrue(result.content().isEmpty());
+		assertEquals(0, result.totalElements());
+		assertEquals(0, result.totalPages());
+	}
+
+	@Test
+	void shouldGroupMultipleRoomTypesUnderTheCorrectProperty() {
+		UUID alpha = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(alpha, "Standard", RoomTypeStatus.ACTIVE);
+		persistRoomType(alpha, "Deluxe", RoomTypeStatus.ACTIVE);
+
+		UUID bravo = persistProperty("Bravo", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(bravo, "Suite", RoomTypeStatus.ACTIVE);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20);
+
+		PropertyDiscoveryView alphaView = viewNamed(result, "Alpha");
+		PropertyDiscoveryView bravoView = viewNamed(result, "Bravo");
+
+		assertEquals(List.of("Standard", "Deluxe"), alphaView.roomTypes().stream().map(RoomTypeView::name).toList());
+		assertEquals(List.of("Suite"), bravoView.roomTypes().stream().map(RoomTypeView::name).toList());
+	}
+
+	@Test
+	void shouldOrderSameNamedPropertiesByIdForStablePagination() {
+		persistActivePropertyWithRoomType("Same");
+		persistActivePropertyWithRoomType("Same");
+		persistActivePropertyWithRoomType("Same");
+
+		List<UUID> firstPage = ids(discoveryService.discover(null, 0, 2));
+		List<UUID> secondPage = ids(discoveryService.discover(null, 1, 2));
+		List<UUID> repeatedFirstPage = ids(discoveryService.discover(null, 0, 2));
+		List<UUID> repeatedSecondPage = ids(discoveryService.discover(null, 1, 2));
+
+		assertEquals(2, firstPage.size());
+		assertEquals(1, secondPage.size());
+		// Equal names must not let a property cross pages or repeat.
+		assertEquals(3, Set.copyOf(Stream.concat(firstPage.stream(), secondPage.stream()).toList()).size());
+		// The id tie-break makes the order deterministic rather than dependent on row order.
+		assertEquals(firstPage, repeatedFirstPage);
+		assertEquals(secondPage, repeatedSecondPage);
+	}
+
+	@Test
+	void shouldLoadAmenitiesWithoutAQueryPerProperty() {
+		for (int i = 0; i < 10; i++) {
+			persistActivePropertyWithRoomType("Hotel " + i);
+		}
+		// Detach so the amenities are genuinely lazy when discovery reloads the page.
+		entityManager.flush();
+		entityManager.clear();
+
+		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+		statistics.setStatisticsEnabled(true);
+		statistics.clear();
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20);
+
+		assertEquals(10, result.content().size());
+		assertTrue(result.content().stream().allMatch(view -> view.amenities().contains(Amenity.WIFI)));
+
+		// Page select + one amenity load + one room-type load. A per-property amenity
+		// load would push this to ~12 for ten properties.
+		long queries = statistics.getPrepareStatementCount();
+		assertTrue(queries > 0 && queries <= 5,
+				"expected a constant, small query count but was " + queries);
+	}
+
+	private static List<UUID> ids(PropertyDiscoveryPage page) {
+		return page.content().stream().map(PropertyDiscoveryView::id).toList();
+	}
+
+	private List<String> namesForCity(String city) {
+		return discoveryService.discover(city, 0, 20).content().stream().map(PropertyDiscoveryView::name).toList();
+	}
+
+	private static PropertyDiscoveryView viewNamed(PropertyDiscoveryPage page, String name) {
+		return page.content().stream()
+				.filter(view -> view.name().equals(name))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("No property named " + name));
+	}
+
+	private UUID persistActivePropertyWithRoomType(String name) {
+		return persistActivePropertyWithRoomType(name, "Bengaluru");
+	}
+
+	private UUID persistActivePropertyWithRoomType(String name, String city) {
+		UUID propertyId = persistProperty(name, city, PropertyStatus.ACTIVE);
+		persistRoomType(propertyId, "Standard", RoomTypeStatus.ACTIVE);
+		return propertyId;
+	}
+
+	private UUID persistProperty(String name, String city, PropertyStatus status) {
+		Property property = new Property(OWNER_ID, name, name + " description",
+				new Location("1 MG Road", city, "Karnataka", "India", "560001"), Set.of(Amenity.WIFI), status);
+		return propertyRepository.saveAndFlush(property).getId();
+	}
+
+	private void persistRoomType(UUID propertyId, String name, RoomTypeStatus status) {
+		RoomType roomType = new RoomType(propertyId, name, name + " description", 5, 2,
+				Money.of(new BigDecimal("1000.00")), Set.of(Amenity.GYM), status);
+		roomTypeRepository.saveAndFlush(roomType);
+	}
+}
