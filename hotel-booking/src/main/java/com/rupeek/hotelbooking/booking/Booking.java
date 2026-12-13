@@ -59,12 +59,7 @@ public class Booking extends AuditableEntity {
 		if (roomTypeId == null) {
 			throw new IllegalArgumentException("roomTypeId must not be null");
 		}
-		if (checkInDate == null || checkOutDate == null) {
-			throw new IllegalArgumentException("check-in and check-out dates must not be null");
-		}
-		if (!checkInDate.isBefore(checkOutDate)) {
-			throw new IllegalArgumentException("check-in date must be before check-out date");
-		}
+		requireValidStay(checkInDate, checkOutDate);
 		if (numberOfRooms <= 0) {
 			throw new IllegalArgumentException("numberOfRooms must be greater than zero");
 		}
@@ -85,6 +80,19 @@ public class Booking extends AuditableEntity {
 		this.totalAmount = pricePerNight.multiply(numberOfRooms)
 				.multiply((int) ChronoUnit.DAYS.between(checkInDate, checkOutDate));
 		this.status = BookingStatus.PENDING_PAYMENT;
+	}
+
+	/**
+	 * The stay's date rule, shared with the booking flow so an invalid range is
+	 * rejected before any inventory work — the rule itself lives in only one place.
+	 */
+	static void requireValidStay(LocalDate checkInDate, LocalDate checkOutDate) {
+		if (checkInDate == null || checkOutDate == null) {
+			throw new IllegalArgumentException("check-in and check-out dates must not be null");
+		}
+		if (!checkInDate.isBefore(checkOutDate)) {
+			throw new IllegalArgumentException("check-in date must be before check-out date");
+		}
 	}
 
 	/** Confirmable only while awaiting payment. */
