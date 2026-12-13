@@ -33,6 +33,11 @@ public class PropertyDiscoveryService {
 	private static final int DEFAULT_PAGE_SIZE = 20;
 	private static final int MAX_PAGE_SIZE = 100;
 
+	/**
+	 * Mirrors the date-less query order (name, then id). Ids are compared as unsigned
+	 * bytes because UUID's natural ordering is signed and would disagree with the
+	 * database's.
+	 */
 	private static final Comparator<PropertyDiscoveryView> NAME_THEN_ID = Comparator
 			.comparing(PropertyDiscoveryView::name)
 			.thenComparing(view -> view.id().toString());
@@ -53,17 +58,32 @@ public class PropertyDiscoveryService {
 	/** Date-less browsing. */
 	@Transactional(readOnly = true)
 	public PropertyDiscoveryPage discover(String city, Integer page, Integer size) {
-		return discover(city, page, size, null, null);
+		return discover(city, page, size, null, null, null);
 	}
 
+	/** Dated browsing without a party size. */
 	@Transactional(readOnly = true)
 	public PropertyDiscoveryPage discover(String city, Integer page, Integer size, LocalDate checkIn,
 			LocalDate checkOut) {
+		return discover(city, page, size, checkIn, checkOut, null);
+	}
+
+	/**
+	 * @param numberOfGuests optional party size; when given, a room type only qualifies
+	 *        if it can host the party — by date-specific inventory for a dated search,
+	 *        or by the room type's own capacity when browsing without dates.
+	 */
+	@Transactional(readOnly = true)
+	public PropertyDiscoveryPage discover(String city, Integer page, Integer size, LocalDate checkIn,
+			LocalDate checkOut, Integer numberOfGuests) {
 		if ((checkIn == null) != (checkOut == null)) {
 			throw new IllegalArgumentException("check-in and check-out dates must be supplied together");
 		}
 		if (checkIn != null && !checkIn.isBefore(checkOut)) {
 			throw new IllegalArgumentException("check-in date must be before check-out date");
+		}
+		if (numberOfGuests != null && numberOfGuests <= 0) {
+			throw new IllegalArgumentException("numberOfGuests must be greater than zero");
 		}
 
 		int safePage = normalizePage(page);
@@ -71,9 +91,11 @@ public class PropertyDiscoveryService {
 		String cityFilter = (city == null || city.isBlank()) ? null : city.strip();
 
 		if (checkIn == null) {
-			return discoverEligible(cityFilter, safePage, safeSize);
+			return numberOfGuests == null
+					? discoverEligible(cityFilter, safePage, safeSize)
+					: discoverEligibleForGuests(cityFilter, safePage, safeSize, numberOfGuests);
 		}
-		return discoverAvailable(cityFilter, safePage, safeSize, checkIn, checkOut);
+		return discoverAvailable(cityFilter, safePage, safeSize, checkIn, checkOut, numberOfGuests);
 	}
 
 	/**
@@ -95,13 +117,38 @@ public class PropertyDiscoveryService {
 	}
 
 	/**
+	 * Undated search with a party size: nothing is dated, so qualification asks only
+	 * whether the room type has enough rooms to sell for the party — no inventory is
+	 * claimed and no booking is read. Capacity is a per-room-type attribute, so the
+	 * candidates are filtered in memory and paged there.
+	 */
+	private PropertyDiscoveryPage discoverEligibleForGuests(String cityFilter, int page, int size,
+			int numberOfGuests) {
+		List<Property> candidates = propertyRepository.findForDiscovery(cityFilter, Pageable.unpaged()).getContent();
+		if (candidates.isEmpty()) {
+			return new PropertyDiscoveryPage(List.of(), page, size, 0, 0);
+		}
+
+		loadPropertyAmenities(candidates);
+		Map<UUID, List<RoomType>> roomTypesByProperty = loadRoomTypes(candidates);
+
+		List<PropertyDiscoveryView> qualifying = candidates.stream()
+				.map(property -> toGuestQualifiedView(property,
+						roomTypesByProperty.getOrDefault(property.getId(), List.of()), numberOfGuests))
+				.flatMap(Optional::stream)
+				.toList();
+
+		return pageOf(qualifying, page, size);
+	}
+
+	/**
 	 * Availability depends on per-night occupancy, which SQL cannot express without a
 	 * night-by-night join, so the candidates are filtered in memory and only then
 	 * paged — the page contents, totalElements and totalPages all describe the
 	 * filtered set.
 	 */
 	private PropertyDiscoveryPage discoverAvailable(String cityFilter, int page, int size, LocalDate checkIn,
-			LocalDate checkOut) {
+			LocalDate checkOut, Integer numberOfGuests) {
 		List<Property> candidates = propertyRepository.findForDiscovery(cityFilter, Pageable.unpaged()).getContent();
 		if (candidates.isEmpty()) {
 			return new PropertyDiscoveryPage(List.of(), page, size, 0, 0);
@@ -112,17 +159,12 @@ public class PropertyDiscoveryService {
 		Map<UUID, List<Booking>> bookingsByRoomType = loadOverlappingBookings(roomTypesByProperty, checkIn, checkOut);
 
 		List<PropertyDiscoveryView> available = candidates.stream()
-				.map(property -> toAvailableView(property, roomTypesByProperty, bookingsByRoomType, checkIn, checkOut))
+				.map(property -> toAvailableView(property, roomTypesByProperty, bookingsByRoomType, checkIn, checkOut,
+						numberOfGuests))
 				.flatMap(Optional::stream)
-				.sorted(NAME_THEN_ID)
 				.toList();
 
-		int from = (int) Math.min((long) page * size, available.size());
-		int to = Math.min(from + size, available.size());
-		int totalPages = available.isEmpty() ? 0 : (int) Math.ceil((double) available.size() / size);
-
-		return new PropertyDiscoveryPage(List.copyOf(available.subList(from, to)), page, size, available.size(),
-				totalPages);
+		return pageOf(available, page, size);
 	}
 
 	/**
@@ -161,24 +203,62 @@ public class PropertyDiscoveryService {
 	}
 
 	private static PropertyDiscoveryView toView(Property property, List<RoomType> roomTypes) {
-		return new PropertyDiscoveryView(property.getId(), property.getName(), property.getDescription(),
-				property.getLocation(), property.getAmenities(),
-				roomTypes.stream().map(PropertyDiscoveryService::toRoomTypeView).toList());
+		return view(property, roomTypes.stream().map(PropertyDiscoveryService::toRoomTypeView).toList());
 	}
 
 	/** Empty when the property has no room type with a free room, so it drops out of the page. */
 	private Optional<PropertyDiscoveryView> toAvailableView(Property property, Map<UUID, List<RoomType>> roomTypesByProperty,
-			Map<UUID, List<Booking>> bookingsByRoomType, LocalDate checkIn, LocalDate checkOut) {
-		List<RoomTypeView> availableRoomTypes = roomTypesByProperty.getOrDefault(property.getId(), List.of()).stream()
+			Map<UUID, List<Booking>> bookingsByRoomType, LocalDate checkIn, LocalDate checkOut, Integer numberOfGuests) {
+		List<RoomTypeView> availableRoomTypes = roomTypesByProperty
+				.getOrDefault(property.getId(), List.of())
+				.stream()
 				.filter(roomType -> availabilityService.availableRoomsFor(roomType, property.getStatus(),
-						bookingsByRoomType.getOrDefault(roomType.getId(), List.of()), checkIn, checkOut) > 0)
+						bookingsByRoomType.getOrDefault(roomType.getId(), List.of()), checkIn, checkOut)
+						>= minimumRooms(numberOfGuests, roomType))
 				.map(PropertyDiscoveryService::toRoomTypeView)
 				.toList();
 		if (availableRoomTypes.isEmpty()) {
 			return Optional.empty();
 		}
-		return Optional.of(new PropertyDiscoveryView(property.getId(), property.getName(), property.getDescription(),
-				property.getLocation(), property.getAmenities(), availableRoomTypes));
+		return Optional.of(view(property, availableRoomTypes));
+	}
+
+	/** Empty when no room type has the capacity to host the party. */
+	private static Optional<PropertyDiscoveryView> toGuestQualifiedView(Property property, List<RoomType> roomTypes,
+			int numberOfGuests) {
+		List<RoomTypeView> qualifyingRoomTypes = roomTypes.stream()
+				.filter(roomType -> roomType.getTotalRooms() >= requiredRooms(numberOfGuests,
+						roomType.getMaxOccupancy()))
+				.map(PropertyDiscoveryService::toRoomTypeView)
+				.toList();
+		if (qualifyingRoomTypes.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(view(property, qualifyingRoomTypes));
+	}
+
+	private static PropertyDiscoveryView view(Property property, List<RoomTypeView> roomTypes) {
+		return new PropertyDiscoveryView(property.getId(), property.getName(), property.getDescription(),
+				property.getLocation(), property.getAmenities(), roomTypes);
+	}
+
+	/** Rooms the party needs in one room type; at least one when no party size was given. */
+	private static int minimumRooms(Integer numberOfGuests, RoomType roomType) {
+		return numberOfGuests == null ? 1 : requiredRooms(numberOfGuests, roomType.getMaxOccupancy());
+	}
+
+	/** Ceiling of guests / occupancy, kept in integer arithmetic. */
+	private static int requiredRooms(int numberOfGuests, int maxOccupancy) {
+		return 1 + (numberOfGuests - 1) / maxOccupancy;
+	}
+
+	private static PropertyDiscoveryPage pageOf(List<PropertyDiscoveryView> views, int page, int size) {
+		List<PropertyDiscoveryView> sorted = views.stream().sorted(NAME_THEN_ID).toList();
+		int from = (int) Math.min((long) page * size, sorted.size());
+		int to = Math.min(from + size, sorted.size());
+		int totalPages = sorted.isEmpty() ? 0 : (int) Math.ceil((double) sorted.size() / size);
+
+		return new PropertyDiscoveryPage(List.copyOf(sorted.subList(from, to)), page, size, sorted.size(), totalPages);
 	}
 
 	private static RoomTypeView toRoomTypeView(RoomType roomType) {

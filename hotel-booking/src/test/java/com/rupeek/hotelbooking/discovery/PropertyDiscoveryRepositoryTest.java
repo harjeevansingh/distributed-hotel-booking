@@ -225,6 +225,48 @@ class PropertyDiscoveryRepositoryTest {
 		return page.content().stream().map(PropertyDiscoveryView::id).toList();
 	}
 
+	// --- Guest-count filtering ----------------------------------------------
+
+	@Test
+	void shouldExcludeRoomTypesWithInsufficientInventoryForTheParty() {
+		UUID propertyId = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		UUID roomTypeId = persistRoomType(propertyId, "Standard", RoomTypeStatus.ACTIVE, 2, 2);
+		// One of the two rooms is held, so the party of three (needing two) cannot fit.
+		persistInventoryConsumingBooking(roomTypeId, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT, 1);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, REQUESTED_CHECK_IN,
+				REQUESTED_CHECK_OUT, 3);
+
+		assertTrue(result.content().isEmpty());
+		assertEquals(0, result.totalElements());
+	}
+
+	@Test
+	void shouldIncludeRoomTypesWithEnoughInventoryForTheParty() {
+		UUID propertyId = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(propertyId, "Standard", RoomTypeStatus.ACTIVE, 2, 2);
+
+		// Both rooms are free, exactly what the party of three needs.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, REQUESTED_CHECK_IN,
+				REQUESTED_CHECK_OUT, 3);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
+	@Test
+	void shouldFilterUndatedDiscoveryByCapacityWithoutClaimingInventory() {
+		UUID small = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(small, "Standard", RoomTypeStatus.ACTIVE, 1, 2);
+
+		UUID large = persistProperty("Bravo", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(large, "Standard", RoomTypeStatus.ACTIVE, 2, 2);
+
+		// Three guests in 2-person rooms need two rooms; only Bravo sells that many.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 3);
+
+		assertEquals(List.of("Bravo"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
 	// --- Date-based discovery -----------------------------------------------
 
 	@Test
@@ -309,7 +351,12 @@ class PropertyDiscoveryRepositoryTest {
 	}
 
 	private UUID persistRoomType(UUID propertyId, String name, RoomTypeStatus status) {
-		RoomType roomType = new RoomType(propertyId, name, name + " description", 5, 2,
+		return persistRoomType(propertyId, name, status, 5, 2);
+	}
+
+	private UUID persistRoomType(UUID propertyId, String name, RoomTypeStatus status, int totalRooms,
+			int maxOccupancy) {
+		RoomType roomType = new RoomType(propertyId, name, name + " description", totalRooms, maxOccupancy,
 				Money.of(new BigDecimal("1000.00")), Set.of(Amenity.GYM), status);
 		return roomTypeRepository.saveAndFlush(roomType).getId();
 	}

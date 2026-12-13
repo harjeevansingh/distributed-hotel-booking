@@ -90,7 +90,11 @@ class PropertyDiscoveryServiceTest {
 	}
 
 	private static RoomType roomType(UUID id, UUID propertyId, String name) {
-		RoomType roomType = new RoomType(propertyId, name, name + " description", 5, 2,
+		return roomType(id, propertyId, name, 5, 2);
+	}
+
+	private static RoomType roomType(UUID id, UUID propertyId, String name, int totalRooms, int maxOccupancy) {
+		RoomType roomType = new RoomType(propertyId, name, name + " description", totalRooms, maxOccupancy,
 				Money.of(new BigDecimal("1000.00")), Set.of(Amenity.GYM), RoomTypeStatus.ACTIVE);
 		ReflectionTestUtils.setField(roomType, "id", id);
 		return roomType;
@@ -383,6 +387,131 @@ class PropertyDiscoveryServiceTest {
 
 		assertTrue(result.content().isEmpty());
 		verifyNoInteractions(roomTypeRepository, bookingRepository);
+	}
+
+	// --- Guest-count filtering ----------------------------------------------
+
+	@Test
+	void shouldRequireOneRoomForASingleGuest() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 1, 2)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 1);
+
+		assertEquals(1, result.content().size());
+	}
+
+	@Test
+	void shouldRequireOneRoomWhenGuestsExactlyMatchOneRoomsCapacity() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 1, 2)));
+
+		// 2 guests in a 2-person room needs a single room, which this room type has.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 2);
+
+		assertEquals(1, result.content().size());
+	}
+
+	@Test
+	void shouldRequireASecondRoomWhenGuestsExceedOneRoomsCapacity() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 1, 2)));
+
+		// 3 guests in 2-person rooms needs 2 rooms, but the room type only sells 1.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 3);
+
+		assertTrue(result.content().isEmpty());
+		assertEquals(0, result.totalElements());
+	}
+
+	@Test
+	void shouldComputeTheMinimumRoomsWithCeilingArithmetic() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha"), property(PROPERTY_B_ID, "Bravo")), 2));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE))).thenReturn(List.of(
+				roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Alpha", 3, 2),
+				roomType(ROOM_TYPE_2_ID, PROPERTY_B_ID, "Bravo", 2, 2)));
+
+		// 5 guests in 2-person rooms needs ceil(5/2) = 3 rooms: only Alpha can.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 5);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
+	@Test
+	void shouldExcludeRoomTypesWithInsufficientInventoryForTheParty() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 5, 2)));
+		// Four of five rooms are held, so the one free room cannot seat the party.
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of(booking(ROOM_TYPE_1_ID, CHECK_IN, CHECK_OUT, 4)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT, 3);
+
+		assertTrue(result.content().isEmpty());
+	}
+
+	@Test
+	void shouldIncludeRoomTypesWithEnoughInventoryForTheParty() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 5, 2)));
+		// Three rooms held leaves two free, exactly what the party needs.
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of(booking(ROOM_TYPE_1_ID, CHECK_IN, CHECK_OUT, 3)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT, 3);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
+	@Test
+	void shouldFilterUndatedDiscoveryByCapacityWithoutReadingBookings() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard", 2, 2)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, null, null, 3);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		verifyNoInteractions(bookingRepository);
+	}
+
+	@Test
+	void shouldPageUndatedGuestDiscoveryAfterFiltering() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class))).thenReturn(
+				pageOf(List.of(property(PROPERTY_A_ID, "Alpha"), property(PROPERTY_B_ID, "Bravo"),
+						property(PROPERTY_C_ID, "Charlie")), 3));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE))).thenReturn(List.of(
+				roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Alpha", 1, 2),
+				roomType(ROOM_TYPE_2_ID, PROPERTY_B_ID, "Bravo", 2, 2),
+				roomType(ROOM_TYPE_3_ID, PROPERTY_C_ID, "Charlie", 3, 2)));
+
+		// 3 guests need 2 rooms, so Alpha (1 room) drops out before paging.
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 1, null, null, 3);
+
+		assertEquals(List.of("Bravo"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(2, result.totalElements());
+		assertEquals(2, result.totalPages());
+	}
+
+	@Test
+	void shouldRejectNonPositiveGuestCounts() {
+		assertThrows(IllegalArgumentException.class, () -> discoveryService.discover(null, 0, 20, null, null, 0));
+		assertThrows(IllegalArgumentException.class, () -> discoveryService.discover(null, 0, 20, null, null, -1));
+		assertThrows(IllegalArgumentException.class,
+				() -> discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT, 0));
+		verifyNoInteractions(propertyRepository, roomTypeRepository, bookingRepository);
 	}
 
 	private Pageable capturedPageable() {
