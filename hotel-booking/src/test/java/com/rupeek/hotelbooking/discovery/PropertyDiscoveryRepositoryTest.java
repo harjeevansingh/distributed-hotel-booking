@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -19,6 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
+import com.rupeek.hotelbooking.availability.AvailabilityService;
+import com.rupeek.hotelbooking.booking.Booking;
+import com.rupeek.hotelbooking.booking.BookingRepository;
 import com.rupeek.hotelbooking.common.persistence.JpaAuditingConfig;
 import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryPage;
 import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryView;
@@ -34,16 +38,22 @@ import com.rupeek.hotelbooking.roomtype.RoomTypeRepository;
 import com.rupeek.hotelbooking.roomtype.RoomTypeStatus;
 
 @DataJpaTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
-@Import({ JpaAuditingConfig.class, PropertyDiscoveryService.class })
+@Import({ JpaAuditingConfig.class, PropertyDiscoveryService.class, AvailabilityService.class })
 class PropertyDiscoveryRepositoryTest {
 
 	private static final UUID OWNER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+	private static final LocalDate REQUESTED_CHECK_IN = LocalDate.of(2026, 1, 10);
+	private static final LocalDate REQUESTED_CHECK_OUT = LocalDate.of(2026, 1, 13);
 
 	@Autowired
 	private PropertyRepository propertyRepository;
 
 	@Autowired
 	private RoomTypeRepository roomTypeRepository;
+
+	@Autowired
+	private BookingRepository bookingRepository;
 
 	@Autowired
 	private PropertyDiscoveryService discoveryService;
@@ -215,6 +225,62 @@ class PropertyDiscoveryRepositoryTest {
 		return page.content().stream().map(PropertyDiscoveryView::id).toList();
 	}
 
+	// --- Date-based discovery -----------------------------------------------
+
+	@Test
+	void shouldReturnOnlyPropertiesWithAvailableRoomTypesForDates() {
+		persistRoomType(persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE), "Standard",
+				RoomTypeStatus.ACTIVE);
+
+		UUID fullyBooked = persistRoomType(persistProperty("Bravo", "Bengaluru", PropertyStatus.ACTIVE), "Standard",
+				RoomTypeStatus.ACTIVE);
+		persistInventoryConsumingBooking(fullyBooked, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT, 5);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(1, result.totalElements());
+	}
+
+	@Test
+	void shouldExcludeUnavailableRoomTypesFromNestedResponseForDates() {
+		UUID propertyId = persistProperty("Alpha", "Bengaluru", PropertyStatus.ACTIVE);
+		persistRoomType(propertyId, "Standard", RoomTypeStatus.ACTIVE);
+		UUID deluxe = persistRoomType(propertyId, "Deluxe", RoomTypeStatus.ACTIVE);
+		persistInventoryConsumingBooking(deluxe, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT, 5);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT);
+
+		assertEquals(List.of("Standard"),
+				viewNamed(result, "Alpha").roomTypes().stream().map(RoomTypeView::name).toList());
+	}
+
+	@Test
+	void shouldComputePaginationAfterAvailabilityFiltering() {
+		persistActivePropertyWithRoomType("Alpha");
+		persistActivePropertyWithRoomType("Charlie");
+		UUID bravo = persistRoomType(persistProperty("Bravo", "Bengaluru", PropertyStatus.ACTIVE), "Standard",
+				RoomTypeStatus.ACTIVE);
+		persistInventoryConsumingBooking(bravo, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT, 5);
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 1, REQUESTED_CHECK_IN, REQUESTED_CHECK_OUT);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(2, result.totalElements());
+		assertEquals(2, result.totalPages());
+	}
+
+	@Test
+	void shouldApplyCityFilterForDateBasedDiscovery() {
+		persistActivePropertyWithRoomType("Alpha", "Bengaluru");
+		persistActivePropertyWithRoomType("Bravo", "Mumbai");
+
+		PropertyDiscoveryPage result = discoveryService.discover("bengaluru", 0, 20, REQUESTED_CHECK_IN,
+				REQUESTED_CHECK_OUT);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+	}
+
 	private List<String> namesForCity(String city) {
 		return discoveryService.discover(city, 0, 20).content().stream().map(PropertyDiscoveryView::name).toList();
 	}
@@ -242,9 +308,17 @@ class PropertyDiscoveryRepositoryTest {
 		return propertyRepository.saveAndFlush(property).getId();
 	}
 
-	private void persistRoomType(UUID propertyId, String name, RoomTypeStatus status) {
+	private UUID persistRoomType(UUID propertyId, String name, RoomTypeStatus status) {
 		RoomType roomType = new RoomType(propertyId, name, name + " description", 5, 2,
 				Money.of(new BigDecimal("1000.00")), Set.of(Amenity.GYM), status);
-		roomTypeRepository.saveAndFlush(roomType);
+		return roomTypeRepository.saveAndFlush(roomType).getId();
+	}
+
+	/** New bookings default to PENDING_PAYMENT, which consumes inventory. */
+	private void persistInventoryConsumingBooking(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut,
+			int numberOfRooms) {
+		Booking booking = new Booking(roomTypeId, checkIn, checkOut, numberOfRooms, 1,
+				Money.of(new BigDecimal("1000.00")));
+		bookingRepository.saveAndFlush(booking);
 	}
 }

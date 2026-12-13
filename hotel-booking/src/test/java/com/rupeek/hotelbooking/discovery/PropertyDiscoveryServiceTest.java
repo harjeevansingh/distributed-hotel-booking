@@ -2,6 +2,7 @@ package com.rupeek.hotelbooking.discovery;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +32,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.rupeek.hotelbooking.availability.AvailabilityService;
+import com.rupeek.hotelbooking.booking.Booking;
+import com.rupeek.hotelbooking.booking.BookingRepository;
 import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryPage;
 import com.rupeek.hotelbooking.discovery.dto.PropertyDiscoveryView;
 import com.rupeek.hotelbooking.discovery.dto.RoomTypeView;
@@ -49,11 +54,14 @@ class PropertyDiscoveryServiceTest {
 	private static final UUID OWNER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 	private static final UUID PROPERTY_A_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 	private static final UUID PROPERTY_B_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+	private static final UUID PROPERTY_C_ID = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
 	private static final UUID ROOM_TYPE_1_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
 	private static final UUID ROOM_TYPE_2_ID = UUID.fromString("66666666-2222-3333-4444-555555555555");
 	private static final UUID ROOM_TYPE_3_ID = UUID.fromString("77777777-2222-3333-4444-555555555555");
 
 	private static final Location LOCATION = new Location("1 MG Road", "Bengaluru", "Karnataka", "India", "560001");
+	private static final LocalDate CHECK_IN = LocalDate.of(2026, 1, 10);
+	private static final LocalDate CHECK_OUT = LocalDate.of(2026, 1, 13);
 
 	@Mock
 	private PropertyRepository propertyRepository;
@@ -61,11 +69,17 @@ class PropertyDiscoveryServiceTest {
 	@Mock
 	private RoomTypeRepository roomTypeRepository;
 
+	@Mock
+	private BookingRepository bookingRepository;
+
 	private PropertyDiscoveryService discoveryService;
 
 	@BeforeEach
 	void setUp() {
-		discoveryService = new PropertyDiscoveryService(propertyRepository, roomTypeRepository);
+		AvailabilityService availabilityService = new AvailabilityService(roomTypeRepository, propertyRepository,
+				bookingRepository);
+		discoveryService = new PropertyDiscoveryService(propertyRepository, roomTypeRepository, bookingRepository,
+				availabilityService);
 	}
 
 	private static Property property(UUID id, String name) {
@@ -80,6 +94,10 @@ class PropertyDiscoveryServiceTest {
 				Money.of(new BigDecimal("1000.00")), Set.of(Amenity.GYM), RoomTypeStatus.ACTIVE);
 		ReflectionTestUtils.setField(roomType, "id", id);
 		return roomType;
+	}
+
+	private static Booking booking(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut, int numberOfRooms) {
+		return new Booking(roomTypeId, checkIn, checkOut, numberOfRooms, 2, Money.of(new BigDecimal("1000.00")));
 	}
 
 	private static Page<Property> pageOf(List<Property> properties, long totalElements) {
@@ -247,6 +265,124 @@ class PropertyDiscoveryServiceTest {
 		discoveryService.discover("   ", 0, 20);
 
 		verify(propertyRepository).findForDiscovery(isNull(), any());
+	}
+
+	// --- Date-based discovery -----------------------------------------------
+
+	@Test
+	void shouldRequireCheckInAndCheckOutTogether() {
+		assertThrows(IllegalArgumentException.class,
+				() -> discoveryService.discover(null, 0, 20, CHECK_IN, null));
+		assertThrows(IllegalArgumentException.class,
+				() -> discoveryService.discover(null, 0, 20, null, CHECK_OUT));
+		verifyNoInteractions(propertyRepository, roomTypeRepository, bookingRepository);
+	}
+
+	@Test
+	void shouldRejectInvalidDateRange() {
+		assertThrows(IllegalArgumentException.class,
+				() -> discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_IN));
+		assertThrows(IllegalArgumentException.class,
+				() -> discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_IN.minusDays(1)));
+		verifyNoInteractions(propertyRepository, roomTypeRepository, bookingRepository);
+	}
+
+	@Test
+	void shouldReturnOnlyRoomTypesWithAvailabilityForDates() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard"),
+						roomType(ROOM_TYPE_2_ID, PROPERTY_A_ID, "Deluxe")));
+		// Deluxe holds all five rooms every night; Standard holds none.
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of(booking(ROOM_TYPE_2_ID, CHECK_IN, CHECK_OUT, 5)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT);
+
+		assertEquals(List.of("Standard"),
+				result.content().get(0).roomTypes().stream().map(RoomTypeView::name).toList());
+		assertEquals(1, result.totalElements());
+	}
+
+	@Test
+	void shouldExcludePropertiesWithoutAvailableRoomTypesForDates() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha")), 1));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "Standard")));
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of(booking(ROOM_TYPE_1_ID, CHECK_IN, CHECK_OUT, 5)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT);
+
+		assertTrue(result.content().isEmpty());
+		assertEquals(0, result.totalElements());
+		assertEquals(0, result.totalPages());
+	}
+
+	@Test
+	void shouldPageAfterAvailabilityFiltering() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha"), property(PROPERTY_B_ID, "Bravo"),
+						property(PROPERTY_C_ID, "Charlie")), 3));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "A"),
+						roomType(ROOM_TYPE_2_ID, PROPERTY_B_ID, "B"),
+						roomType(ROOM_TYPE_3_ID, PROPERTY_C_ID, "C")));
+		// Bravo is fully booked, so only Alpha and Charlie are discoverable.
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of(booking(ROOM_TYPE_2_ID, CHECK_IN, CHECK_OUT, 5)));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 1, CHECK_IN, CHECK_OUT);
+
+		assertEquals(List.of("Alpha"), result.content().stream().map(PropertyDiscoveryView::name).toList());
+		assertEquals(2, result.totalElements());
+		assertEquals(2, result.totalPages());
+	}
+
+	@Test
+	void shouldBatchLoadOverlappingBookingsOnceForAllRoomTypes() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class)))
+				.thenReturn(pageOf(List.of(property(PROPERTY_A_ID, "Alpha"), property(PROPERTY_B_ID, "Bravo")), 2));
+		when(roomTypeRepository.findByPropertyIdInAndStatus(any(), eq(RoomTypeStatus.ACTIVE)))
+				.thenReturn(List.of(roomType(ROOM_TYPE_1_ID, PROPERTY_A_ID, "A"),
+						roomType(ROOM_TYPE_2_ID, PROPERTY_B_ID, "B")));
+		when(bookingRepository.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT)))
+				.thenReturn(List.of());
+
+		discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT);
+
+		verify(bookingRepository, times(1))
+				.findOverlappingInventoryBookingsForRoomTypes(any(), eq(CHECK_IN), eq(CHECK_OUT));
+	}
+
+	@Test
+	void shouldApplyCityFilterForDateBasedDiscovery() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class))).thenReturn(pageOf(List.of(), 0));
+
+		discoveryService.discover("  Bengaluru  ", 0, 20, CHECK_IN, CHECK_OUT);
+
+		assertEquals("Bengaluru", capturedCity());
+	}
+
+	@Test
+	void shouldNotQueryAvailabilityWhenNoDatesSupplied() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class))).thenReturn(pageOf(List.of(), 0));
+
+		discoveryService.discover(null, 0, 20);
+
+		verifyNoInteractions(bookingRepository);
+	}
+
+	@Test
+	void shouldNotQueryBookingsWhenThereAreNoCandidateProperties() {
+		when(propertyRepository.findForDiscovery(any(), any(Pageable.class))).thenReturn(pageOf(List.of(), 0));
+
+		PropertyDiscoveryPage result = discoveryService.discover(null, 0, 20, CHECK_IN, CHECK_OUT);
+
+		assertTrue(result.content().isEmpty());
+		verifyNoInteractions(roomTypeRepository, bookingRepository);
 	}
 
 	private Pageable capturedPageable() {
