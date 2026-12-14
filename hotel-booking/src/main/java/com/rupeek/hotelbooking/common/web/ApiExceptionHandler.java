@@ -10,8 +10,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.rupeek.hotelbooking.booking.exception.BookingNotFoundException;
+import com.rupeek.hotelbooking.owner.exception.OwnerAlreadyExistsException;
 import com.rupeek.hotelbooking.property.exception.OwnerNotFoundException;
 import com.rupeek.hotelbooking.property.exception.PropertyNotFoundException;
+import com.rupeek.hotelbooking.roomtype.exception.RoomTypeAlreadyExistsException;
 import com.rupeek.hotelbooking.roomtype.exception.RoomTypeNotFoundException;
 
 /**
@@ -36,7 +38,8 @@ public class ApiExceptionHandler {
 	}
 
 	/** Business conflicts: insufficient inventory, an inactive room type/property, a duplicate payment, … */
-	@ExceptionHandler({ IllegalStateException.class, DataIntegrityViolationException.class })
+	@ExceptionHandler({ IllegalStateException.class, DataIntegrityViolationException.class,
+			RoomTypeAlreadyExistsException.class, OwnerAlreadyExistsException.class })
 	@ResponseStatus(HttpStatus.CONFLICT)
 	public ApiError conflict(Exception exception) {
 		return new ApiError(messageOf(exception), HttpStatus.CONFLICT.value());
