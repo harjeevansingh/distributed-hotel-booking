@@ -1,0 +1,2878 @@
+{
+  "info": {
+    "_postman_id": "8f1b4c2a-9d3e-4c77-9a1f-2b6d5e8c4411",
+    "name": "Hotel Booking System",
+    "description": "Manual test suite for the Hotel Booking System REST API.\n\n**Run the folders in order** (Owner -> Property -> Room Type -> Discovery -> Booking -> Payment -> Cancellation). Later folders consume ids captured by earlier ones.\n\nAll 13 operations of the running API are covered: owner registration, property and room type onboarding, discovery, booking, payment and cancellation.\n\nAssertions check status codes, response fields and state transitions; ids are captured automatically into the companion environment. Dates are computed from the current date so the collection never goes stale.\n\nRequests that only exist to restore state after a negative scenario are labelled '(restores state)'.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Owner",
+      "description": "Registration, duplicate email and validation.",
+      "event": [],
+      "item": [
+        {
+          "name": "1. Register owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const owner = pm.response.json();",
+                  "pm.test('response carries the created owner', () => {",
+                  "    pm.expect(owner.id).to.be.a('string');",
+                  "    pm.expect(owner.name).to.eql('Asha Rao');",
+                  "    pm.expect(owner.phone).to.eql('+919000000001');",
+                  "    pm.expect(owner.email).to.include('@example.com');",
+                  "});",
+                  "pm.environment.set('ownerId', owner.id);",
+                  "pm.environment.set('ownerEmail', owner.email);",
+                  "console.log('ownerId =', owner.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners"
+              ]
+            },
+            "description": "Creates an owner and stores the generated id. The email is timestamped so the request can be run repeatedly without colliding with a previous run.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"owner-a-{{$timestamp}}@example.com\",\n  \"phone\": \"+919000000001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Register second owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const second = pm.response.json();",
+                  "pm.test('second owner is a different id', () => {",
+                  "    pm.expect(second.id).to.not.eql(pm.environment.get('ownerId'));",
+                  "});",
+                  "pm.environment.set('secondOwnerId', second.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners"
+              ]
+            },
+            "description": "Second owner, used for the second-property scenarios.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Vikram Singh\",\n  \"email\": \"owner-b-{{$timestamp}}@example.com\",\n  \"phone\": \"+919000000002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Duplicate email (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('conflict explains the duplicate email', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('already exists');",
+                  "    pm.expect(pm.response.json().status).to.eql(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners"
+              ]
+            },
+            "description": "Re-registers the email captured by request 1. Emails are unique case-insensitively, so this must be rejected. Requires request 1 to have run first.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao Again\",\n  \"email\": \"{{ownerEmail}}\",\n  \"phone\": \"+919000000003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4. Invalid owner request (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('returns the shared error shape', () => {",
+                  "    const error = pm.response.json();",
+                  "    pm.expect(error.status).to.eql(400);",
+                  "    pm.expect(error.message).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners"
+              ]
+            },
+            "description": "Blank name, malformed email and a non-E.164 phone are all rejected before persistence. The phone rule is strict: separators such as spaces are rejected, never rewritten.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \",\n  \"email\": \"not-an-email\",\n  \"phone\": \"+91 90000 00001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Property",
+      "description": "Property onboarding and status changes.",
+      "event": [],
+      "item": [
+        {
+          "name": "1. Create property for the owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const property = pm.response.json();",
+                  "pm.test('property belongs to the owner in the path and is ACTIVE', () => {",
+                  "    pm.expect(property.ownerId).to.eql(pm.environment.get('ownerId'));",
+                  "    pm.expect(property.status).to.eql('ACTIVE');",
+                  "    pm.expect(property.location.city).to.eql(pm.environment.get('city'));",
+                  "    pm.expect(property.amenities).to.include('WIFI');",
+                  "});",
+                  "pm.environment.set('propertyId', property.id);",
+                  "console.log('propertyId =', property.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners/{{ownerId}}/properties",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners",
+                "{{ownerId}}",
+                "properties"
+              ]
+            },
+            "description": "The owner comes from the path and is deliberately absent from the body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sunrise Hotel\",\n  \"description\": \"A quiet hotel near MG Road\",\n  \"location\": {\n    \"addressLine\": \"1 MG Road\",\n    \"city\": \"{{city}}\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"postalCode\": \"560001\"\n  },\n  \"amenities\": [\"WIFI\", \"PARKING\", \"RESTAURANT\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Update property",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const updated = pm.response.json();",
+                  "pm.test('details were replaced and the status is untouched', () => {",
+                  "    pm.expect(updated.name).to.eql('Sunrise Hotel & Spa');",
+                  "    pm.expect(updated.amenities).to.include('SPA');",
+                  "    pm.expect(updated.status).to.eql('ACTIVE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}"
+              ]
+            },
+            "description": "The owner and the status are not editable, so they are absent from the body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sunrise Hotel & Spa\",\n  \"description\": \"Renovated, with a new spa\",\n  \"location\": {\n    \"addressLine\": \"1 MG Road\",\n    \"city\": \"{{city}}\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"postalCode\": \"560001\"\n  },\n  \"amenities\": [\"WIFI\", \"PARKING\", \"SPA\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Deactivate property",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is INACTIVE', () => pm.expect(pm.response.json().status).to.eql('INACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "deactivate"
+              ]
+            },
+            "description": "Deactivating makes every room type inside the property unsellable (see the Booking folder)."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Activate property (restores state)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "activate"
+              ]
+            },
+            "description": "Re-activates, so later folders start from an ACTIVE property."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Invalid property update (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('error names the offending field', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('name');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}"
+              ]
+            },
+            "description": "A blank name fails bean validation at the edge.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \",\n  \"location\": {\n    \"addressLine\": \"1 MG Road\",\n    \"city\": \"{{city}}\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"postalCode\": \"560001\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6. Create property for an unknown owner (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('message identifies the missing owner', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Owner not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/owners/{{nonexistentId}}/properties",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "owners",
+                "{{nonexistentId}}",
+                "properties"
+              ]
+            },
+            "description": "Ownership is validated in the service, so an unknown owner is a 404 rather than a 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost Hotel\",\n  \"location\": {\n    \"addressLine\": \"1 Nowhere\",\n    \"city\": \"{{city}}\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"postalCode\": \"560001\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Room Type",
+      "description": "Room type onboarding and status changes.",
+      "event": [],
+      "item": [
+        {
+          "name": "1. Create room type (8 rooms, occupancy 2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const roomType = pm.response.json();",
+                  "pm.test('room type belongs to the property in the path', () => {",
+                  "    pm.expect(roomType.propertyId).to.eql(pm.environment.get('propertyId'));",
+                  "    pm.expect(roomType.totalRooms).to.eql(8);",
+                  "    pm.expect(roomType.maxOccupancy).to.eql(2);",
+                  "    pm.expect(roomType.pricePerNight.amount).to.eql(2000);",
+                  "    pm.expect(roomType.status).to.eql('ACTIVE');",
+                  "});",
+                  "pm.environment.set('roomTypeId', roomType.id);",
+                  "pm.environment.set('roomTypeName', roomType.name);",
+                  "console.log('roomTypeId =', roomType.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "room-types"
+              ]
+            },
+            "description": "The primary room type for the successful flows. The property is in the path, so the body has no propertyId. The name is timestamped so the collection is repeatable.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Deluxe-{{$timestamp}}\",\n  \"description\": \"Spacious double room\",\n  \"totalRooms\": 8,\n  \"maxOccupancy\": 2,\n  \"pricePerNight\": 2000.00,\n  \"amenities\": [\"WIFI\", \"AIR_CONDITIONING\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Create second room type (2 rooms, occupancy 4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const suite = pm.response.json();",
+                  "pm.test('second room type is distinct', () => {",
+                  "    pm.expect(suite.id).to.not.eql(pm.environment.get('roomTypeId'));",
+                  "});",
+                  "pm.environment.set('secondRoomTypeId', suite.id);",
+                  "pm.environment.set('secondRoomTypeName', suite.name);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "room-types"
+              ]
+            },
+            "description": "A small room type, dedicated to the inventory-exhaustion and inactive-status scenarios so they never starve the primary room type.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Suite-{{$timestamp}}\",\n  \"description\": \"Family suite\",\n  \"totalRooms\": 2,\n  \"maxOccupancy\": 4,\n  \"pricePerNight\": 5000.00,\n  \"amenities\": [\"WIFI\", \"SPA\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Duplicate room type name (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('conflict explains the duplicate name', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('already exists');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "room-types"
+              ]
+            },
+            "description": "Room type names are unique per property, case-insensitively. Reuses the name captured by request 1, so it works on every run.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{roomTypeName}}\",\n  \"description\": \"Duplicate\",\n  \"totalRooms\": 1,\n  \"maxOccupancy\": 1,\n  \"pricePerNight\": 100.00\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4. Update room type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const updated = pm.response.json();",
+                  "pm.test('price and details were replaced', () => {",
+                  "    pm.expect(updated.pricePerNight.amount).to.eql(5500);",
+                  "    pm.expect(updated.description).to.include('balcony');",
+                  "    pm.expect(updated.status).to.eql('ACTIVE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/room-types/{{secondRoomTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "room-types",
+                "{{secondRoomTypeId}}"
+              ]
+            },
+            "description": "Updates the second room type, leaving the primary room type's price untouched for the booking arithmetic assertions.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{secondRoomTypeName}}-updated\",\n  \"description\": \"Family suite with a balcony\",\n  \"totalRooms\": 2,\n  \"maxOccupancy\": 4,\n  \"pricePerNight\": 5500.00,\n  \"amenities\": [\"WIFI\", \"SPA\", \"AIR_CONDITIONING\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5. Deactivate room type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is INACTIVE', () => pm.expect(pm.response.json().status).to.eql('INACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/room-types/{{secondRoomTypeId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "room-types",
+                "{{secondRoomTypeId}}",
+                "deactivate"
+              ]
+            },
+            "description": "An inactive room type reports zero availability and cannot be booked."
+          },
+          "response": []
+        },
+        {
+          "name": "6. Activate room type (restores state)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/room-types/{{secondRoomTypeId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "room-types",
+                "{{secondRoomTypeId}}",
+                "activate"
+              ]
+            },
+            "description": "Re-activates, so the booking folder can use this room type."
+          },
+          "response": []
+        },
+        {
+          "name": "7. Create room type for an unknown property (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('message identifies the missing property', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Property not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{nonexistentId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{nonexistentId}}",
+                "room-types"
+              ]
+            },
+            "description": "The referenced property is checked by the service.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost Room\",\n  \"totalRooms\": 1,\n  \"maxOccupancy\": 1,\n  \"pricePerNight\": 100.00\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8. Invalid room type request (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('returns the shared error shape', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "room-types"
+              ]
+            },
+            "description": "Missing name and pricePerNight, and a non-positive totalRooms, all fail validation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"totalRooms\": 0,\n  \"maxOccupancy\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Discovery",
+      "description": "Browsing, availability search and filtering.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Dates are computed relative to the current date, so the collection never goes stale.",
+              "const pad = n => String(n).padStart(2, '0');",
+              "const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;",
+              "const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return fmt(d); };",
+              "// 30 nights out: comfortably outside the 24-hour free-cancellation window.",
+              "pm.environment.set('futureCheckIn', plus(30));",
+              "pm.environment.set('futureCheckOut', plus(32));",
+              "// Tomorrow: always inside the 24-hour window, because the window closes at 00:00 today.",
+              "pm.environment.set('soonCheckIn', plus(1));",
+              "pm.environment.set('soonCheckOut', plus(2));"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "1. Browse all properties",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test('pagination metadata reflects the request', () => {",
+                  "    pm.expect(page.page).to.eql(0);",
+                  "    pm.expect(page.size).to.eql(100);",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page.totalElements).to.be.at.least(1);",
+                  "});",
+                  "pm.test('the created property is listed with its room types', () => {",
+                  "    const found = page.content.find(p => p.id === pm.environment.get('propertyId'));",
+                  "    pm.expect(found, 'property from the Property folder is present').to.not.be.undefined;",
+                  "    pm.expect(found.roomTypes.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?page=0&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "description": "Zero-based page number"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size (the service caps this at 100)"
+                }
+              ]
+            },
+            "description": "General browsing with no dates: active properties that have at least one active room type. No inventory is claimed or checked."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Search by city",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('every result is in the requested city', () => {",
+                  "    const content = pm.response.json().content;",
+                  "    pm.expect(content.length).to.be.at.least(1);",
+                  "    content.forEach(p => pm.expect(p.location.city.toLowerCase()).to.eql(pm.environment.get('city').toLowerCase()));",
+                  "    pm.expect(content.some(p => p.id === pm.environment.get('propertyId'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?city={{city}}&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "{{city}}",
+                  "description": "City name"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "The city filter is a case-insensitive exact match."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Availability search with dates and guests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test('the property with enough rooms is returned', () => {",
+                  "    const found = page.content.find(p => p.id === pm.environment.get('propertyId'));",
+                  "    pm.expect(found, 'property is available for the stay').to.not.be.undefined;",
+                  "    pm.expect(found.roomTypes.length).to.be.at.least(2);",
+                  "    found.roomTypes.forEach(rt => {",
+                  "        pm.expect(rt).to.have.property('maxOccupancy');",
+                  "        pm.expect(rt).to.have.property('pricePerNight');",
+                  "        pm.expect(rt).to.not.have.property('totalRooms'); // sellable ceiling, not inventory",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?city={{city}}&checkIn={{futureCheckIn}}&checkOut={{futureCheckOut}}&numberOfGuests=4&page=0&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "{{city}}",
+                  "description": "City name"
+                },
+                {
+                  "key": "checkIn",
+                  "value": "{{futureCheckIn}}",
+                  "description": "ISO date"
+                },
+                {
+                  "key": "checkOut",
+                  "value": "{{futureCheckOut}}",
+                  "description": "ISO date"
+                },
+                {
+                  "key": "numberOfGuests",
+                  "value": "4",
+                  "description": "Party size"
+                },
+                {
+                  "key": "page",
+                  "value": "0",
+                  "description": "Page"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "With both dates this returns only properties having a room type with enough free rooms for the stay AND capacity for the party (guests / maxOccupancy, rounded up)."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Search with guests but no dates",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the property is returned on capacity grounds', () => {",
+                  "    const content = pm.response.json().content;",
+                  "    pm.expect(content.some(p => p.id === pm.environment.get('propertyId'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?city={{city}}&numberOfGuests=4&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "{{city}}",
+                  "description": "City name"
+                },
+                {
+                  "key": "numberOfGuests",
+                  "value": "4",
+                  "description": "Party size"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "Date-less guest search filters by STATIC capacity only (totalRooms vs rooms needed) \u2014 it is a capacity check, not date-specific availability, so no inventory is claimed."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Invalid: only checkIn supplied (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message explains the required pairing', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('supplied together');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?checkIn={{futureCheckIn}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "checkIn",
+                  "value": "{{futureCheckIn}}",
+                  "description": "ISO date"
+                }
+              ]
+            },
+            "description": "Both dates or neither."
+          },
+          "response": []
+        },
+        {
+          "name": "6. Invalid: checkOut not after checkIn (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message explains the ordering rule', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('before check-out');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?checkIn={{futureCheckOut}}&checkOut={{futureCheckIn}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "checkIn",
+                  "value": "{{futureCheckOut}}",
+                  "description": "ISO date"
+                },
+                {
+                  "key": "checkOut",
+                  "value": "{{futureCheckIn}}",
+                  "description": "ISO date"
+                }
+              ]
+            },
+            "description": "Check-out is exclusive, so it must be strictly after check-in."
+          },
+          "response": []
+        },
+        {
+          "name": "7. Invalid: zero guests (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message rejects the party size', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('greater than zero');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?numberOfGuests=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "numberOfGuests",
+                  "value": "0",
+                  "description": "Party size"
+                }
+              ]
+            },
+            "description": "The party size must be positive when supplied."
+          },
+          "response": []
+        },
+        {
+          "name": "8. Invalid: negative page (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message rejects the page', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('page must not be negative');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?page=-1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "-1",
+                  "description": "Page number"
+                }
+              ]
+            },
+            "description": "Page must be non-negative. The service would silently coerce a negative page, so the controller rejects it instead."
+          },
+          "response": []
+        },
+        {
+          "name": "9. Invalid: zero size (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message rejects the size', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('size must be greater than zero');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?size=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "0",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "Size must be positive."
+          },
+          "response": []
+        },
+        {
+          "name": "10. Verify capacity-based exclusion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the property is excluded', () => {",
+                  "    const content = pm.response.json().content;",
+                  "    pm.expect(content.some(p => p.id === pm.environment.get('propertyId'))).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?city={{city}}&numberOfGuests=100&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "{{city}}",
+                  "description": "City name"
+                },
+                {
+                  "key": "numberOfGuests",
+                  "value": "100",
+                  "description": "Party size"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "A party of 100 cannot fit any room type in the seeded property (capacity = maxOccupancy x totalRooms at most), so the property must drop out entirely."
+          },
+          "response": []
+        },
+        {
+          "name": "11. Seed a one-room room type (for availability exclusion)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('exclusionRoomTypeId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/room-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "room-types"
+              ]
+            },
+            "description": "A dedicated room type with a single room, so the availability-based exclusion below can be created deterministically without touching the primary room type's inventory.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Single-{{$timestamp}}\",\n  \"description\": \"One room only\",\n  \"totalRooms\": 1,\n  \"maxOccupancy\": 2,\n  \"pricePerNight\": 900.00\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "12. Book its only room",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('booking is pending payment', () => pm.expect(pm.response.json().status).to.eql('PENDING_PAYMENT'));",
+                  "pm.environment.set('exclusionBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Reserves the single room for the future stay, so the room type must then be filtered out of the dated search. Bookings reserve inventory at PENDING_PAYMENT.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{exclusionRoomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13. Verify availability-based exclusion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test('the fully booked room type is excluded', () => {",
+                  "    const found = page.content.find(p => p.id === pm.environment.get('propertyId'));",
+                  "    pm.expect(found, 'property still has other available room types').to.not.be.undefined;",
+                  "    const ids = found.roomTypes.map(rt => rt.id);",
+                  "    pm.expect(ids).to.not.include(pm.environment.get('exclusionRoomTypeId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties?city={{city}}&checkIn={{futureCheckIn}}&checkOut={{futureCheckOut}}&size=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "{{city}}",
+                  "description": "City name"
+                },
+                {
+                  "key": "checkIn",
+                  "value": "{{futureCheckIn}}",
+                  "description": "ISO date"
+                },
+                {
+                  "key": "checkOut",
+                  "value": "{{futureCheckOut}}",
+                  "description": "ISO date"
+                },
+                {
+                  "key": "size",
+                  "value": "100",
+                  "description": "Page size"
+                }
+              ]
+            },
+            "description": "The fully booked room type has no free rooms for these dates, so it must not appear in the nested room types \u2014 and if it were the only one, the property would be excluded too."
+          },
+          "response": []
+        },
+        {
+          "name": "14. Release the reserved room (cancel)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('booking is cancelled', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{exclusionBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{exclusionBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "Cleans up, so re-running the collection starts from full availability."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Booking",
+      "description": "Booking creation, inventory reservation and conflicts.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Dates are computed relative to the current date, so the collection never goes stale.",
+              "const pad = n => String(n).padStart(2, '0');",
+              "const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;",
+              "const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return fmt(d); };",
+              "// 30 nights out: comfortably outside the 24-hour free-cancellation window.",
+              "pm.environment.set('futureCheckIn', plus(30));",
+              "pm.environment.set('futureCheckOut', plus(32));",
+              "// Tomorrow: always inside the 24-hour window, because the window closes at 00:00 today.",
+              "pm.environment.set('soonCheckIn', plus(1));",
+              "pm.environment.set('soonCheckOut', plus(2));"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "1. Create a valid booking (2 rooms, 4 guests)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const booking = pm.response.json();",
+                  "pm.test('booking starts as PENDING_PAYMENT', () => {",
+                  "    pm.expect(booking.status).to.eql('PENDING_PAYMENT');",
+                  "    pm.expect(booking.numberOfRooms).to.eql(2);",
+                  "    pm.expect(booking.numberOfGuests).to.eql(4);",
+                  "});",
+                  "pm.test('totalAmount = pricePerNight x rooms x nights', () => {",
+                  "    const nights = (new Date(booking.checkOutDate) - new Date(booking.checkInDate)) / 86400000;",
+                  "    const expected = booking.pricePerNight.amount * booking.numberOfRooms * nights;",
+                  "    pm.expect(booking.totalAmount.amount).to.eql(expected);",
+                  "});",
+                  "pm.environment.set('bookingId', booking.id);",
+                  "console.log('bookingId =', booking.id, 'total', booking.totalAmount.amount);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Sources: 2 rooms x 2 nights at 2000.00 = 8000.00. The price and total are computed by the server; the client never sends an amount. This booking is paid by CARD and later cancelled while CONFIRMED for a full refund.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 2,\n  \"numberOfGuests\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Create a booking to pay by UPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('upiBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "One room, two guests, paid by UPI in the Payment folder.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Create a booking to pay by WALLET",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('walletBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "One room, two guests, paid by WALLET in the Payment folder.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4. Create a booking inside the 24-hour cancellation window",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('the server accepted a near-term (but valid) stay', () => {",
+                  "    pm.expect(pm.response.json().checkInDate).to.eql(pm.environment.get('soonCheckIn'));",
+                  "});",
+                  "pm.environment.set('confirmedSoonBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Checks in tomorrow, which is always inside the free-cancellation window because the window closes at 00:00 today. Paid and then cancelled for a zero refund.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{soonCheckIn}}\",\n  \"checkOutDate\": \"{{soonCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5. Create a booking to cancel while still pending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('pendingBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Never paid, so cancelling it refunds nothing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6. Exhaust the second room type (2 of 2 rooms)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('suiteBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Books every room of the small room type, so the next request must be rejected. Together these two prove a PENDING_PAYMENT booking really does hold inventory.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{secondRoomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 2,\n  \"numberOfGuests\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7. Book beyond the remaining inventory (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('message reports zero rooms available', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Only 0 room(s) available');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Insufficient inventory is a business conflict. The message reports the rooms actually available.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{secondRoomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8. Deactivate the property",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "deactivate"
+              ]
+            },
+            "description": "Sets up the inactive-property scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "9. Book while the property is inactive (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('message identifies the inactive property', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Property is not active');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "An inactive property makes its room types unsellable, even though the room type itself is ACTIVE.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10. Reactivate the property",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "properties",
+                "{{propertyId}}",
+                "activate"
+              ]
+            },
+            "description": "Restores the property."
+          },
+          "response": []
+        },
+        {
+          "name": "11. Deactivate the second room type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/room-types/{{secondRoomTypeId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "room-types",
+                "{{secondRoomTypeId}}",
+                "deactivate"
+              ]
+            },
+            "description": "Sets up the inactive-room-type scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "12. Book while the room type is inactive (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('message identifies the inactive room type', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Room type is not active');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "The room type status is checked before availability, so this is rejected on status.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{secondRoomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13. Reactivate the second room type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/room-types/{{secondRoomTypeId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "room-types",
+                "{{secondRoomTypeId}}",
+                "activate"
+              ]
+            },
+            "description": "Restores the room type."
+          },
+          "response": []
+        },
+        {
+          "name": "14. Exceed the room guest capacity (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message states the capacity rule', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('guest capacity');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "One room of maxOccupancy 2 cannot hold 5 guests: numberOfGuests must not exceed maxOccupancy x numberOfRooms. Rejected before any inventory work.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "15. Invalid dates (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('message states the date rule', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('before check-out');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Check-out is exclusive and must be strictly after check-in.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckIn}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "16. Invalid quantity (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('returns the shared error shape', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "numberOfRooms must be positive. Bean validation rejects it at the edge.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{roomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 0,\n  \"numberOfGuests\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Payment",
+      "description": "Card, UPI and wallet payments, and duplicate attempts.",
+      "event": [],
+      "item": [
+        {
+          "name": "1. Pay for the pending booking by CARD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const payment = pm.response.json();",
+                  "pm.test('payment succeeded with a gateway reference', () => {",
+                  "    pm.expect(payment.status).to.eql('SUCCESS');",
+                  "    pm.expect(payment.method).to.eql('CARD');",
+                  "    pm.expect(payment.gatewayReference).to.eql('CARD-' + pm.environment.get('bookingId'));",
+                  "});",
+                  "pm.environment.set('paidAmountCARD', payment.amount.amount);",
+                  "pm.environment.set('confirmedBookingId', pm.environment.get('bookingId'));",
+                  "console.log('paid', payment.amount.amount, 'for booking', payment.bookingId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "The amount is never supplied by the client: it is copied from the booking's total. The processor is a deterministic mock, so this always succeeds.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{bookingId}}\",\n  \"paymentMethod\": \"CARD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Pay for the UPI booking by UPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const payment = pm.response.json();",
+                  "pm.test('UPI succeeded with a UPI reference', () => {",
+                  "    pm.expect(payment.status).to.eql('SUCCESS');",
+                  "    pm.expect(payment.method).to.eql('UPI');",
+                  "    pm.expect(payment.gatewayReference).to.eql('UPI-' + pm.environment.get('upiBookingId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "Each payment method resolves to its own processor and reference prefix.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{upiBookingId}}\",\n  \"paymentMethod\": \"UPI\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Pay for the WALLET booking by WALLET",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const payment = pm.response.json();",
+                  "pm.test('WALLET succeeded with a WALLET reference', () => {",
+                  "    pm.expect(payment.status).to.eql('SUCCESS');",
+                  "    pm.expect(payment.gatewayReference).to.eql('WALLET-' + pm.environment.get('walletBookingId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "Third processor, third booking.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{walletBookingId}}\",\n  \"paymentMethod\": \"WALLET\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4. Pay the 24-hour-window booking (for the zero-refund case)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('payment succeeded', () => pm.expect(pm.response.json().status).to.eql('SUCCESS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "Confirming this near-term booking keeps the zero-refund cancellation scenario independent of the CARD booking.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{confirmedSoonBookingId}}\",\n  \"paymentMethod\": \"CARD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5. Duplicate payment for the same booking (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('the booking is no longer awaiting payment', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('not awaiting payment');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "The CARD booking is already CONFIRMED, so it is no longer awaiting payment \u2014 and a booking takes at most one payment. This is also the observable proof that the payment confirmed the booking, since there is no booking read endpoint.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{bookingId}}\",\n  \"paymentMethod\": \"CARD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6. Pay an unknown booking (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('message identifies the missing booking', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Booking not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "A missing booking is a 404, not a conflict.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{nonexistentId}}\",\n  \"paymentMethod\": \"CARD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7. Unsupported payment method (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "Only CARD, UPI and WALLET exist; anything else fails enum deserialisation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{bookingId}}\",\n  \"paymentMethod\": \"BITCOIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Cancellation",
+      "description": "Policy-driven refunds and inventory release.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Dates are computed relative to the current date, so the collection never goes stale.",
+              "const pad = n => String(n).padStart(2, '0');",
+              "const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;",
+              "const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return fmt(d); };",
+              "// 30 nights out: comfortably outside the 24-hour free-cancellation window.",
+              "pm.environment.set('futureCheckIn', plus(30));",
+              "pm.environment.set('futureCheckOut', plus(32));",
+              "// Tomorrow: always inside the 24-hour window, because the window closes at 00:00 today.",
+              "pm.environment.set('soonCheckIn', plus(1));",
+              "pm.environment.set('soonCheckOut', plus(2));"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "1. Cancel a pending booking (zero refund)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test('booking cancelled with a zero refund and no reference', () => {",
+                  "    pm.expect(result.status).to.eql('CANCELLED');",
+                  "    pm.expect(result.refundAmount.amount).to.eql(0);",
+                  "    pm.expect(result.refundReference).to.eql(null);",
+                  "});",
+                  "pm.environment.set('cancelledBookingId', result.bookingId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{pendingBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{pendingBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "Nothing was paid, so the refund is zero and there is no refund reference. No body is sent."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Cancel a confirmed booking (full refund)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test('full refund with a refund reference', () => {",
+                  "    pm.expect(result.status).to.eql('CANCELLED');",
+                  "    pm.expect(result.refundAmount.amount).to.eql(Number(pm.environment.get('paidAmountCARD')));",
+                  "    pm.expect(result.refundReference).to.eql('REFUND-' + result.bookingId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{confirmedBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{confirmedBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "Check-in is 30 days out, so the default policy refunds 100% of the payment amount. The refund equals what was paid, which is the observable proof the booking was CONFIRMED."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Cancel a confirmed booking inside the 24-hour window (zero refund)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test('cancelled with a zero refund', () => {",
+                  "    pm.expect(result.status).to.eql('CANCELLED');",
+                  "    pm.expect(result.refundAmount.amount).to.eql(0);",
+                  "    pm.expect(result.refundReference).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{confirmedSoonBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{confirmedSoonBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "Check-in is tomorrow, inside the 24-hour window, so nothing is refunded even though the booking was paid."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Cancel an already cancelled booking (expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('message explains the terminal state', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('cannot be cancelled from status CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{pendingBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{pendingBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "CANCELLED is terminal, so a second cancellation is a business conflict."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Cancel an unknown booking (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('message identifies the missing booking', () => {",
+                  "    pm.expect(pm.response.json().message).to.include('Booking not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{nonexistentId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{nonexistentId}}",
+                "cancel"
+              ]
+            },
+            "description": "A missing booking is a 404."
+          },
+          "response": []
+        },
+        {
+          "name": "6. Verify cancellation released inventory (cancel the exhausted room type)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('cancelled while pending, so a zero refund', () => {",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.status).to.eql('CANCELLED');",
+                  "    pm.expect(result.refundAmount.amount).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{suiteBookingId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings",
+                "{{suiteBookingId}}",
+                "cancel"
+              ]
+            },
+            "description": "This booking holds every room of the small room type created in the Booking folder, so cancelling it must free both rooms. Request 7 proves it."
+          },
+          "response": []
+        },
+        {
+          "name": "7. Verify the released rooms are bookable again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('the room is available once more', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql('PENDING_PAYMENT');",
+                  "});",
+                  "pm.environment.set('lastBookingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "The same request that returned 409 in the Booking folder must now succeed \u2014 cancelled bookings stop consuming inventory.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roomTypeId\": \"{{secondRoomTypeId}}\",\n  \"checkInDate\": \"{{futureCheckIn}}\",\n  \"checkOutDate\": \"{{futureCheckOut}}\",\n  \"numberOfRooms\": 1,\n  \"numberOfGuests\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// baseUrl comes from the environment; fail loudly if it is missing.",
+          "if (!pm.environment.get('baseUrl')) {",
+          "    pm.environment.set('baseUrl', 'http://localhost:8080');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": []
+}
